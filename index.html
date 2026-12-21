@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مقيّم أساسيات الشطرنج (Chess Fundamentals Elo Evaluator)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase Compat SDKs (Realtime Database + Auth) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+  <div class="max-w-4xl mx-auto p-6">
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row justify-between items-center border-b border-slate-800 pb-4 mb-6 gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-amber-400">♟️ مقيّم أساسيات الشطرنج</h1>
+        <p class="text-slate-400 text-sm">تقييم مستوى اللاعبين وإسناد Elo بناءً على Fundamentals of Chess</p>
+      </div>
+      <div class="flex gap-2">
+        <button id="btnPlayerView" onclick="switchView('player')" class="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold text-sm">وضع اللاعب</button>
+        <button id="btnAdminView" onclick="switchView('admin')" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm">لوحة التحكم (لك فقط)</button>
+      </div>
+    </header>
+
+    <!-- PLAYER VIEW (Write Allowed for Everyone) -->
+    <section id="playerView" class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+      <div id="startScreen">
+        <h2 class="text-xl font-bold mb-2">ابدأ تقييمك</h2>
+        <p class="text-slate-400 text-sm mb-4">أدخل اسمك ثم أجب عن مواقف الشطرنج التالية ليتم حساب تقييم الإيلو (Elo) المقدر لك وإرساله للمشرف.</p>
+        <input id="playerName" type="text" placeholder="أدخل اسمك الكامل..." class="w-full p-3 rounded-lg bg-slate-800 border border-slate-700 text-white mb-4 focus:outline-none focus:border-amber-400" />
+        <button onclick="startQuiz()" class="w-full py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition">بدء التقييم</button>
+      </div>
+
+      <div id="quizScreen" class="hidden">
+        <div class="flex justify-between text-sm text-slate-400 mb-3">
+          <span id="questionCounter">السؤال 1 من 5</span>
+          <span id="currentCategory" class="text-amber-400">الافتتاحيات</span>
+        </div>
+        <h3 id="questionText" class="text-lg font-semibold mb-4"></h3>
+        <div id="optionsContainer" class="flex flex-col gap-3"></div>
+      </div>
+
+      <div id="resultScreen" class="hidden text-center py-6">
+        <h2 class="text-2xl font-bold text-amber-400 mb-2">انتهى التقييم!</h2>
+        <p class="text-slate-300 mb-2">مرحباً <span id="resName" class="font-bold"></span>، تقييم الإيلو المقدر لك هو:</p>
+        <div id="resElo" class="text-5xl font-extrabold text-emerald-400 my-4">1200</div>
+        <p id="saveStatus" class="text-sm text-slate-400 mb-6">جاري حفظ النتيجة في قاعدة البيانات...</p>
+        <button onclick="resetQuiz()" class="px-6 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold">إجراء تقييم جديد</button>
+      </div>
+    </section>
+
+    <!-- ADMIN VIEW (Read Allowed Only for ahmedgamar204571@gmail.com) -->
+    <section id="adminView" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl">
+      <div id="adminLoginBox" class="text-center py-8">
+        <h2 class="text-xl font-bold mb-2">تسجيل دخول المشرف</h2>
+        <p class="text-slate-400 text-sm mb-4">بناءً على قواعد Firebase الخاصة بك، يُسمح بالقراءة فقط لحساب: <code class="text-amber-400">ahmedgamar204571@gmail.com</code></p>
+        <button onclick="adminLogin()" class="px-6 py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold">تسجيل الدخول عبر Google</button>
+        <p id="adminAuthError" class="text-red-400 text-sm mt-3"></p>
+      </div>
+
+      <div id="adminDataBox" class="hidden">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="text-xl font-bold text-emerald-400">سجل تقييمات اللاعبين</h2>
+          <button onclick="adminLogout()" class="text-sm px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">تسجيل الخروج</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-right border-collapse">
+            <thead>
+              <tr class="border-b border-slate-700 text-slate-400 text-sm">
+                <th class="py-2 px-3">اللاعب</th>
+                <th class="py-2 px-3">النقاط</th>
+                <th class="py-2 px-3">الإيلو المقدر</th>
+                <th class="py-2 px-3">التاريخ</th>
+              </tr>
+            </thead>
+            <tbody id="resultsTableBody" class="divide-y divide-slate-800 text-sm">
+              <!-- Data rows go here -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // 1. ضع هنا إعدادات مشروعك في Firebase (من Firebase Console -> Project Settings)
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+      databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT_ID.appspot.com",
+      messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    // Initialize Firebase
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    const auth = firebase.auth();
+
+    // 2. أسئلة أساسيات الشطرنج (Fundamentals of Chess)
+    const questions = [
+      {
+        category: "الافتتاحيات (Openings)",
+        text: "ما هو الهدف الأساسي الأول في مرحلة الافتتاح؟",
+        options: [
+          { text: "السيطرة على المركز وتطوير القطع وتأمين الملك", score: 100 },
+          { text: "إخراج الوزير مبكراً للهجوم على الملك", score: 20 },
+          { text: "تحريك جميع البيادق في الجناحين", score: 0 }
+        ]
+      },
+      {
+        category: "التكتيك (Tactics)",
+        text: "ما هي الحركة الأفضل عندما يكون ملك الخصم غير محمي في المركز؟",
+        options: [
+          { text: "تأمين جناح الملك فقط", score: 30 },
+          { text: "فتح الأوتار والأعمدة للهجوم على المركز", score: 100 },
+          { text: "تبديل جميع القطع فوراً", score: 10 }
+        ]
+      },
+      {
+        category: "النهايات (Endgames)",
+        text: "في نهاية البيدق والملك، ما هو المفهوم الأهم للفوز؟",
+        options: [
+          { text: "التقابل (Opposition) ونشاط الملك", score: 100 },
+          { text: "إبقاء الملك في الصف الأول", score: 0 },
+          { text: "تقديم البيدق بأقصى سرعة دون دعم الملك", score: 20 }
+        ]
+      },
+      {
+        category: "الدفاع (Defense)",
+        text: "عند تعرضك لهجوم قوي من الخصم، ما هي القاعدة الدفاعية الصحيحة؟",
+        options: [
+          { text: "تجاهل الهجوم واللعب في مكان آخر دائماً", score: 10 },
+          { text: "تبديل القطع المهاجمة النشطة وإغلاق الخطوط الخطرة", score: 100 },
+          { text: "إرجاع كل القطع إلى الصف الأخير", score: 20 }
+        ]
+      },
+      {
+        category: "الاستراتيجية (Strategy)",
+        text: "متى يعتبر الفيل أقوى من الحصان؟",
+        options: [
+          { text: "في المواقف المغلقة المليئة بالبيادق", score: 10 },
+          { text: "في المواقف المفتوحة ذات البيادق على الجناحين", score: 100 },
+          { text: "الفيل دائماً أضعف من الحصان", score: 0 }
+        ]
+      }
+    ];
+
+    let currentIdx = 0;
+    let totalScore = 0;
+    let playerName = "";
+
+    function switchView(view) {
+      document.getElementById('playerView').classList.toggle('hidden', view !== 'player');
+      document.getElementById('adminView').classList.toggle('hidden', view !== 'admin');
+      document.getElementById('btnPlayerView').className = view === 'player'
+        ? "px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold text-sm"
+        : "px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm";
+      document.getElementById('btnAdminView').className = view === 'admin'
+        ? "px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold text-sm"
+        : "px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm";
+    }
+
+    function startQuiz() {
+      const nameInput = document.getElementById('playerName').value.trim();
+      if (!nameInput) {
+        alert("الرجاء إدخال اسمك أولاً");
+        return;
+      }
+      playerName = nameInput;
+      currentIdx = 0;
+      totalScore = 0;
+      document.getElementById('startScreen').classList.add('hidden');
+      document.getElementById('quizScreen').classList.remove('hidden');
+      renderQuestion();
+    }
+
+    function renderQuestion() {
+      const q = questions[currentIdx];
+      document.getElementById('questionCounter').innerText = `السؤال ${currentIdx + 1} من ${questions.length}`;
+      document.getElementById('currentCategory').innerText = q.category;
+      document.getElementById('questionText').innerText = q.text;
+
+      const container = document.getElementById('optionsContainer');
+      container.innerHTML = "";
+      q.options.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.className = "w-full text-right p-4 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 transition";
+        btn.innerText = opt.text;
+        btn.onclick = () => selectOption(opt.score);
+        container.appendChild(btn);
+      });
+    }
+
+    function selectOption(score) {
+      totalScore += score;
+      currentIdx++;
+      if (currentIdx < questions.length) {
+        renderQuestion();
+      } else {
+        finishQuiz();
+      }
+    }
+
+    function finishQuiz() {
+      document.getElementById('quizScreen').classList.add('hidden');
+      document.getElementById('resultScreen').classList.remove('hidden');
+
+      // معادلة حساب الإيلو المقدر (من 600 إلى 1800)
+      const estimatedElo = Math.round(600 + (totalScore / 500) * 1200);
+      document.getElementById('resName').innerText = playerName;
+      document.getElementById('resElo').innerText = estimatedElo;
+
+      // الكتابة في Firebase Realtime Database (مسموح للجميع حسب الرول)
+      const newEntryRef = db.ref('evaluations').push();
+      newEntryRef.set({
+        name: playerName,
+        score: totalScore,
+        elo: estimatedElo,
+        timestamp: new Date().toISOString()
+      })
+      .then(() => {
+        document.getElementById('saveStatus').innerText = "✅ تم حفظ تقييمك بنجاح!";
+        document.getElementById('saveStatus').className = "text-sm text-emerald-400 mb-6";
+      })
+      .catch(err => {
+        document.getElementById('saveStatus').innerText = "⚠️ تعذر الحفظ (تأكد من إعدادات firebaseConfig): " + err.message;
+        document.getElementById('saveStatus').className = "text-sm text-amber-400 mb-6";
+      });
+    }
+
+    function resetQuiz() {
+      document.getElementById('resultScreen').classList.add('hidden');
+      document.getElementById('startScreen').classList.remove('hidden');
+      document.getElementById('playerName').value = "";
+    }
+
+    // تسجيل دخول المشرف وقراءة البيانات (مسموح فقط لـ ahmedgamar204571@gmail.com)
+    function adminLogin() {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      auth.signInWithPopup(provider)
+        .then(result => {
+          const email = result.user.email;
+          if (email === 'ahmedgamar204571@gmail.com') {
+            document.getElementById('adminLoginBox').classList.add('hidden');
+            document.getElementById('adminDataBox').classList.remove('hidden');
+            loadEvaluations();
+          } else {
+            document.getElementById('adminAuthError').innerText = "عذراً، هذا الحساب غير مصرح له بقراءة البيانات.";
+            auth.signOut();
+          }
+        })
+        .catch(err => {
+          document.getElementById('adminAuthError').innerText = err.message;
+        });
+    }
+
+    function adminLogout() {
+      auth.signOut().then(() => {
+        document.getElementById('adminDataBox').classList.add('hidden');
+        document.getElementById('adminLoginBox').classList.remove('hidden');
+      });
+    }
+
+    function loadEvaluations() {
+      const tbody = document.getElementById('resultsTableBody');
+      tbody.innerHTML = '<tr><td colspan="4" class="py-4 text-center text-slate-400">جاري تحميل البيانات...</td></tr>';
+
+      db.ref('evaluations').on('value', snapshot => {
+        tbody.innerHTML = "";
+        const data = snapshot.val();
+        if (!data) {
+          tbody.innerHTML = '<tr><td colspan="4" class="py-4 text-center text-slate-400">لا توجد تقييمات مسجلة بعد.</td></tr>';
+          return;
+        }
+        Object.values(data).reverse().forEach(entry => {
+          const dateStr = new Date(entry.timestamp).toLocaleString('ar-SD');
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="py-3 px-3 font-medium">${entry.name}</td>
+            <td class="py-3 px-3">${entry.score} / 500</td>
+            <td class="py-3 px-3 text-emerald-400 font-bold">${entry.elo}</td>
+            <td class="py-3 px-3 text-slate-400">${dateStr}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }, err => {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-4 text-center text-red-400">خطأ في القراءة: ${err.message}</td></tr>`;
+      });
+    }
+  </script>
+</body>
+</html>
