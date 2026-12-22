@@ -15,11 +15,11 @@
         .eval-label { position: absolute; inset-inline: 0; text-align: center; font-size: 10px; font-weight: 700; pointer-events: none; z-index: 2; }
         .board-container { width: 100%; max-width: 500px; margin: 0 auto; position: relative; flex: 1; }
         .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1 / 1; border: 4px solid #334155; border-radius: 4px; overflow: hidden; direction: ltr; }
-        .square { display: flex; align-items: center; justify-content: center; font-size: clamp(24px, 7vw, 42px); cursor: pointer; user-select: none; transition: background-color 0.15s; font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", sans-serif; font-variant-emoji: text; }
+        .square { display: flex; align-items: center; justify-content: center; font-size: clamp(24px, 7vw, 42px); cursor: pointer; user-select: none; transition: background-color 0.15s; font-family: "Noto Sans Symbols 2", "Segoe UI Symbol", "Apple Symbols", sans-serif; font-variant-emoji: text; }
         .light { background-color: #e2e8f0; }
         .dark { background-color: #64748b; }
-        .piece-w { color: #ffffff; text-shadow: 0 0 3px #0f172a, 0 0 3px #0f172a, 0 1px 2px rgba(0,0,0,0.8); }
-        .piece-b { color: #0f172a; text-shadow: 0 0 2px rgba(255,255,255,0.6); }
+        .piece-w { color: #ffffff; text-shadow: 0 0 3px #0f172a, 0 0 3px #0f172a, 0 1px 2px rgba(0,0,0,0.85); }
+        .piece-b { color: #0f172a; text-shadow: 0 0 2px rgba(255,255,255,0.65); }
         .selected { background-color: #f59e0b !important; }
         .last-move { background-color: rgba(251, 191, 36, 0.45) !important; }
         .valid-move { position: relative; }
@@ -33,7 +33,7 @@
         <header class="flex justify-between items-center mb-6 border-b border-slate-700 pb-3">
             <div>
                 <h1 class="text-xl sm:text-2xl font-bold text-amber-400">مقيم استراتيجيات الشطرنج (Stockfish + chess.js)</h1>
-                <p class="text-xs text-slate-400">تقييم ديناميكي واقعي يعتمد على حجم الأخطاء الفعلي</p>
+                <p class="text-xs text-slate-400">تقييم ديناميكي يدمج الدقة وACPL وجودة النقلات</p>
             </div>
             <button onclick="switchMode('admin')" id="btnAdmin" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-sm">المشرف</button>
         </header>
@@ -41,7 +41,7 @@
         <div id="playerView">
             <div id="startScreen" class="bg-slate-800 p-6 rounded-lg space-y-4 border border-slate-700">
                 <h2 class="text-lg font-bold text-amber-300">بدء مباراة التقييم الاستراتيجي</h2>
-                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. يتم احتساب التقييم بناءً على الدقة ونسبة الخطأ التراكمي ليعطي نتيجة واقعية ومتوازنة.</p>
+                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. يتم احتساب التقييم بمزيج بين الدقة، متوسط خسارة السنتيبون (ACPL)، وصحة النقلات.</p>
                 <input type="text" id="playerName" placeholder="أدخل اسمك الكريم..." class="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white focus:border-amber-400 outline-none">
                 <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء المباراة والتحليل</button>
             </div>
@@ -140,7 +140,7 @@
         }
 
         const PIECE_GLYPHS = {
-            w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '' },
+            w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
             b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
         };
 
@@ -254,14 +254,27 @@
         }
 
         function estimateGameRating(accuracy, acpl) {
-            if (accuracy < 50 && acpl > 100) {
-                return Math.max(400, Math.round(500 + (accuracy / 50) * 350));
-            }
-            const base = 800;
-            const accuracyBonus = (accuracy / 100) * 850;
-            const acplPenalty = Math.min(600, acpl * 1.2);
-            const estimated = base + accuracyBonus - acplPenalty;
-            return Math.max(400, Math.min(2200, Math.round(estimated)));
+            if (!movesCount) return 800;
+
+            const qualityRatio = (
+                moveCountsByLabel.brilliant * 1.15 +
+                moveCountsByLabel.best * 1.0 +
+                moveCountsByLabel.great * 0.9 +
+                moveCountsByLabel.good * 0.65
+            ) / movesCount;
+
+            const errorRatio = (
+                moveCountsByLabel.blunder * 1.0 +
+                moveCountsByLabel.mistake * 0.55 +
+                moveCountsByLabel.inaccuracy * 0.25
+            ) / movesCount;
+
+            const accScore = Math.pow(Math.max(0, Math.min(100, accuracy)) / 100, 1.35) * 1450;
+            const acplRating = Math.max(300, 2100 * Math.exp(-acpl / 135));
+            const qualityAdjustment = (qualityRatio - errorRatio) * 180;
+
+            const blended = accScore * 0.45 + acplRating * 0.55 + qualityAdjustment;
+            return Math.max(400, Math.min(2200, Math.round(blended)));
         }
 
         function updateCumulativeRating(playerName, gameRating) {
@@ -336,7 +349,7 @@
                     const pieceObj = board[r][c];
                     if (pieceObj) {
                         const span = document.createElement('span');
-                        span.innerText = PIECE_GLYPHS[pieceObj.color][pieceObj.type];
+                        span.textContent = PIECE_GLYPHS[pieceObj.color][pieceObj.type];
                         span.className = pieceObj.color === 'w' ? 'piece-w' : 'piece-b';
                         cell.appendChild(span);
                     }
@@ -456,7 +469,9 @@
             }
 
             const afterReplyAnalysis = await analyzeFen(game.fen(), 10);
-            updateEvalBar(afterReplyAnalysis.scoreCp, afterReplyAnalysis.mateIn);
+            const whiteAfterReplyCp = -afterReplyAnalysis.scoreCp;
+            const whiteAfterReplyMate = typeof afterReplyAnalysis.mateIn === 'number' ? -afterReplyAnalysis.mateIn : null;
+            updateEvalBar(whiteAfterReplyCp, whiteAfterReplyMate);
 
             renderBoard();
             isEngineThinking = false;
