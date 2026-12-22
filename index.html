@@ -9,7 +9,12 @@
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-database-compat.js"></script>
     <style>
-        .board-container { width: 100%; max-width: 500px; margin: 0 auto; position: relative; }
+        .board-layout { display: flex; gap: 10px; align-items: stretch; max-width: 540px; margin: 0 auto; }
+        .eval-bar { width: 26px; border: 3px solid #334155; border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; background: #0f172a; flex-shrink: 0; position: relative; }
+        .eval-black { background: #0f172a; transition: height 0.3s ease; width: 100%; }
+        .eval-white { background: #f8fafc; transition: height 0.3s ease; width: 100%; flex: 1; }
+        .eval-label { position: absolute; inset-inline: 0; text-align: center; font-size: 10px; font-weight: 700; pointer-events: none; z-index: 2; }
+        .board-container { width: 100%; max-width: 500px; margin: 0 auto; position: relative; flex: 1; }
         .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1 / 1; border: 4px solid #334155; border-radius: 4px; overflow: hidden; direction: ltr; }
         .square { display: flex; align-items: center; justify-content: center; font-size: clamp(24px, 7vw, 42px); cursor: pointer; user-select: none; transition: background-color 0.15s; font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", sans-serif; font-variant-emoji: text; }
         .light { background-color: #e2e8f0; }
@@ -29,7 +34,7 @@
         <header class="flex justify-between items-center mb-6 border-b border-slate-700 pb-3">
             <div>
                 <h1 class="text-xl sm:text-2xl font-bold text-amber-400">مقيم استراتيجيات الشطرنج (Stockfish + chess.js)</h1>
-                <p class="text-xs text-slate-400">تحليل فوري بالسنتيبون وتصنيف النقلات</p>
+                <p class="text-xs text-slate-400">تحليل فوري بالسنتيبون وشريط تقييم ودقة النقلات</p>
             </div>
             <button onclick="switchMode('admin')" id="btnAdmin" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-sm">المشرف</button>
         </header>
@@ -37,7 +42,7 @@
         <div id="playerView">
             <div id="startScreen" class="bg-slate-800 p-6 rounded-lg space-y-4 border border-slate-700">
                 <h2 class="text-lg font-bold text-amber-300">بدء مباراة التقييم الاستراتيجي</h2>
-                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. يبدأ مؤشر الأداء من 200 (ولا ينخفض تحتها) ويتعدل تلقائياً حسب فرق التقييم (Centipawn Loss).</p>
+                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. يعتمد التقييم على شريط أفضلية حي ودقة النقلات (ACPL) مع حد أدنى 200 لمؤشر الأداء.</p>
                 <input type="text" id="playerName" placeholder="أدخل اسمك الكريم..." class="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white focus:border-amber-400 outline-none">
                 <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء المباراة والتحليل</button>
             </div>
@@ -45,22 +50,32 @@
             <div id="boardContainer" class="hidden space-y-4">
                 <div class="flex justify-between items-center bg-slate-800 p-3 rounded border border-slate-700 gap-2 flex-wrap">
                     <span id="turnInfo" class="font-bold text-amber-400">دورك - اختر قطعة باللون الأبيض</span>
-                    <div class="flex items-center gap-3 text-sm">
+                    <div class="flex items-center gap-3 text-sm flex-wrap">
                         <span id="engineStatus" class="text-sky-400">المحرك: جاري التحميل...</span>
+                        <span id="accuracyDisplay" class="font-bold text-cyan-300">الدقة: 100%</span>
                         <span id="eloDisplay" class="font-bold text-emerald-400">مؤشر الأداء: 200</span>
                     </div>
                 </div>
 
-                <div class="board-container">
-                    <div class="board" id="chessboard"></div>
-                    <div id="promotionModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
-                        <div class="bg-slate-800 border border-amber-400 rounded-lg p-5 text-center space-y-4 shadow-2xl">
-                            <h3 class="text-lg font-bold text-amber-400">ترقية الجندي</h3>
-                            <div class="flex justify-center gap-3 text-4xl">
-                                <button onclick="completePromotion('q')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♕</button>
-                                <button onclick="completePromotion('r')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♖</button>
-                                <button onclick="completePromotion('b')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♗</button>
-                                <button onclick="completePromotion('n')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♘</button>
+                <div class="board-layout">
+                    <div class="eval-bar" title="شريط التقييم (الأبيض مقابل الأسود)">
+                        <div id="evalBlackBar" class="eval-black" style="height: 50%;"></div>
+                        <div id="evalWhiteBar" class="eval-white"></div>
+                        <span id="evalTextTop" class="eval-label top-1 text-white">0.0</span>
+                        <span id="evalTextBottom" class="eval-label bottom-1 text-slate-900"></span>
+                    </div>
+
+                    <div class="board-container">
+                        <div class="board" id="chessboard"></div>
+                        <div id="promotionModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+                            <div class="bg-slate-800 border border-amber-400 rounded-lg p-5 text-center space-y-4 shadow-2xl">
+                                <h3 class="text-lg font-bold text-amber-400">ترقية الجندي</h3>
+                                <div class="flex justify-center gap-3 text-4xl">
+                                    <button onclick="completePromotion('q')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♕</button>
+                                    <button onclick="completePromotion('r')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♖</button>
+                                    <button onclick="completePromotion('b')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♗</button>
+                                    <button onclick="completePromotion('n')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♘</button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -81,9 +96,10 @@
             <div id="resultScreen" class="hidden bg-slate-800 p-6 rounded-lg text-center space-y-4 border border-slate-700">
                 <h2 class="text-2xl font-bold text-amber-400">نتيجة التحليل الاستراتيجي</h2>
                 <p id="resultName" class="text-xl font-semibold"></p>
-                <div class="bg-slate-900 p-5 rounded-lg border border-slate-700">
+                <div class="bg-slate-900 p-5 rounded-lg border border-slate-700 space-y-2">
                     <p class="text-sm text-slate-400">مؤشر الأداء التقديري (غير رسمي)</p>
-                    <p id="resultElo" class="text-5xl font-extrabold text-amber-400 my-2"></p>
+                    <p id="resultElo" class="text-5xl font-extrabold text-amber-400 my-1"></p>
+                    <p id="resultAccuracy" class="text-lg font-bold text-emerald-400"></p>
                     <p id="resultRank" class="text-sm font-bold text-sky-400"></p>
                 </div>
                 <p id="resultDetail" class="text-sm text-slate-300 leading-relaxed"></p>
@@ -134,6 +150,7 @@
         let engineReady = false;
         let pendingEvalResolver = null;
         let latestScoreCp = 0;
+        let latestMateIn = null;
 
         let selectedSquare = null;
         let lastMove = null;
@@ -143,6 +160,7 @@
 
         let performanceScore = 200;
         let movesCount = 0;
+        let totalCpLoss = 0;
         let moveCountsByLabel = {
             brilliant: 0, great: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0
         };
@@ -164,16 +182,23 @@
                     }
                     if (line.includes('score cp ')) {
                         const match = line.match(/score cp (-?\d+)/);
-                        if (match) latestScoreCp = parseInt(match[1], 10);
+                        if (match) {
+                            latestScoreCp = parseInt(match[1], 10);
+                            latestMateIn = null;
+                        }
                     } else if (line.includes('score mate ')) {
                         const match = line.match(/score mate (-?\d+)/);
-                        if (match) latestScoreCp = parseInt(match[1], 10) > 0 ? 9999 : -9999;
+                        if (match) {
+                            const mate = parseInt(match[1], 10);
+                            latestMateIn = mate;
+                            latestScoreCp = mate > 0 ? 9999 : -9999;
+                        }
                     }
                     if (line.startsWith('bestmove ') && pendingEvalResolver) {
                         const parts = line.split(/\s+/);
                         const resolver = pendingEvalResolver;
                         pendingEvalResolver = null;
-                        resolver({ bestMove: parts[1], scoreCp: latestScoreCp });
+                        resolver({ bestMove: parts[1], scoreCp: latestScoreCp, mateIn: latestMateIn });
                     }
                 };
 
@@ -198,7 +223,7 @@
                     const moves = temp.moves({ verbose: true });
                     const fallbackMove = moves.length ? moves[Math.floor(Math.random() * moves.length)] : null;
                     const uci = fallbackMove ? (fallbackMove.from + fallbackMove.to + (fallbackMove.promotion || '')) : null;
-                    resolve({ bestMove: uci, scoreCp: 0 });
+                    resolve({ bestMove: uci, scoreCp: 0, mateIn: null });
                     return;
                 }
                 pendingEvalResolver = resolve;
@@ -206,6 +231,42 @@
                 engineWorker.postMessage(`position fen ${fen}`);
                 engineWorker.postMessage(`go depth ${depth}`);
             });
+        }
+
+        // تحويل التقييم من منظور اللاعب الحالي إلى منظور الأبيض للشريط
+        function updateEvalBar(whiteCp, mateInWhite = null) {
+            let whiteShare = 50;
+            let label = '0.0';
+
+            if (typeof mateInWhite === 'number' && mateInWhite !== 0) {
+                whiteShare = mateInWhite > 0 ? 98 : 2;
+                label = `M${Math.abs(mateInWhite)}`;
+            } else {
+                const clampedCp = Math.max(-1000, Math.min(1000, whiteCp));
+                whiteShare = 50 + 50 * (2 / (1 + Math.exp(-0.0036 * clampedCp)) - 1);
+                const pawns = (whiteCp / 100).toFixed(1);
+                label = whiteCp > 0 ? `+${pawns}` : pawns;
+            }
+
+            const blackShare = 100 - whiteShare;
+            document.getElementById('evalBlackBar').style.height = `${blackShare.toFixed(1)}%`;
+            document.getElementById('evalWhiteBar').style.height = `${whiteShare.toFixed(1)}%`;
+
+            const topEl = document.getElementById('evalTextTop');
+            const bottomEl = document.getElementById('evalTextBottom');
+            if (whiteShare >= 50) {
+                topEl.textContent = '';
+                bottomEl.textContent = label;
+            } else {
+                topEl.textContent = label;
+                bottomEl.textContent = '';
+            }
+        }
+
+        function computeAccuracy(acpl) {
+            if (movesCount === 0) return 100;
+            const acc = 103.1668 * Math.exp(-0.04354 * acpl) - 3.1668;
+            return Math.max(0, Math.min(100, acc));
         }
 
         function classifyMove(cpLoss, isSacrifice) {
@@ -216,12 +277,6 @@
             if (cpLoss <= 140) return { key: 'inaccuracy', label: 'عدم دقة (Inaccuracy)', delta: -12, color: 'text-amber-300' };
             if (cpLoss <= 280) return { key: 'mistake', label: 'خطأ (Mistake)', delta: -28, color: 'text-orange-400' };
             return { key: 'blunder', label: 'فادح (Blunder)', delta: -55, color: 'text-rose-400' };
-        }
-
-        function algebraicToCoords(sq) {
-            const c = sq.charCodeAt(0) - 97;
-            const r = 8 - parseInt(sq[1], 10);
-            return { r, c };
         }
 
         function coordsToAlgebraic(r, c) {
@@ -325,18 +380,25 @@
 
             const afterAnalysis = await analyzeFen(game.fen(), 10);
             const whiteAfterCp = -afterAnalysis.scoreCp;
+            const whiteMateAfter = typeof afterAnalysis.mateIn === 'number' ? -afterAnalysis.mateIn : null;
+            updateEvalBar(whiteAfterCp, whiteMateAfter);
+
             const cpLoss = Math.max(0, bestBeforeCp - whiteAfterCp);
             const isSacrifice = Boolean(moveObj.captured) && cpLoss <= 10 && preAnalysis.bestMove !== (from + to + (promotion || ''));
             const classification = classifyMove(cpLoss, isSacrifice);
 
             moveCountsByLabel[classification.key]++;
             movesCount++;
-            // الحد الأدنى دائماً 200 ولا ينزل تحتها أبداً
+            totalCpLoss += Math.min(cpLoss, 600);
             performanceScore = Math.max(200, performanceScore + classification.delta);
 
+            const acpl = totalCpLoss / movesCount;
+            const accuracy = computeAccuracy(acpl).toFixed(1);
+
             document.getElementById('eloDisplay').textContent = `مؤشر الأداء: ${performanceScore}`;
+            document.getElementById('accuracyDisplay').textContent = `الدقة: ${accuracy}%`;
             document.getElementById('moveFeedback').innerHTML =
-                `<span class="font-bold ${classification.color}">${classification.label}</span> (${classification.delta >= 0 ? '+' : ''}${classification.delta}) — فرق التقييم: ${cpLoss} سنتيبون.`;
+                `<span class="font-bold ${classification.color}">${classification.label}</span> (${classification.delta >= 0 ? '+' : ''}${classification.delta}) — فرق التقييم: ${cpLoss} سنتيبون | متوسط الخسارة: ${acpl.toFixed(1)}.`;
             updateStatsBar();
 
             if (movesCount >= 3) document.getElementById('btnFinish').classList.remove('hidden');
@@ -352,6 +414,9 @@
                 const replyObj = game.move({ from: eFrom, to: eTo, promotion: ePromo });
                 if (replyObj) lastMove = { from: replyObj.from, to: replyObj.to };
             }
+
+            const afterReplyAnalysis = await analyzeFen(game.fen(), 10);
+            updateEvalBar(afterReplyAnalysis.scoreCp, afterReplyAnalysis.mateIn);
 
             renderBoard();
             isEngineThinking = false;
@@ -407,29 +472,37 @@
             gameOver = false;
             performanceScore = 200;
             movesCount = 0;
+            totalCpLoss = 0;
             moveCountsByLabel = { brilliant: 0, great: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
             document.getElementById('promotionModal').classList.add('hidden');
             document.getElementById('btnFinish').classList.add('hidden');
             document.getElementById('eloDisplay').textContent = 'مؤشر الأداء: 200';
+            document.getElementById('accuracyDisplay').textContent = 'الدقة: 100%';
             document.getElementById('turnInfo').textContent = 'دورك - اختر قطعة باللون الأبيض';
             document.getElementById('moveFeedback').textContent = 'ابدأ المباراة بتحريك بيدق أو حصان.';
+            updateEvalBar(0, null);
             updateStatsBar();
             renderBoard();
         }
 
-        function getRankTitle(score) {
-            if (score >= 450) return 'أداء قوي جداً (تقديري)';
-            if (score >= 300) return 'أداء جيد (تقديري)';
-            if (score >= 220) return 'أداء متوسط (تقديري)';
+        function getRankTitle(accuracy, score) {
+            if (accuracy >= 85 || score >= 450) return 'أداء قوي جداً (تقديري)';
+            if (accuracy >= 70 || score >= 300) return 'أداء جيد (تقديري)';
+            if (accuracy >= 55 || score >= 220) return 'أداء متوسط (تقديري)';
             return 'يحتاج مراجعة الأخطاء التكتيكية (تقديري)';
         }
 
         function finishEvaluation() {
             const name = document.getElementById('playerName').value.trim();
+            const acpl = movesCount > 0 ? totalCpLoss / movesCount : 0;
+            const accuracy = Number(computeAccuracy(acpl).toFixed(1));
+
             if (db) {
                 db.ref('evaluations').push({
                     name,
                     elo: performanceScore,
+                    accuracy,
+                    acpl: Number(acpl.toFixed(1)),
                     moves: movesCount,
                     breakdown: moveCountsByLabel,
                     timestamp: Date.now()
@@ -439,7 +512,8 @@
             document.getElementById('resultScreen').classList.remove('hidden');
             document.getElementById('resultName').textContent = `اللاعب: ${name}`;
             document.getElementById('resultElo').textContent = performanceScore;
-            document.getElementById('resultRank').textContent = getRankTitle(performanceScore);
+            document.getElementById('resultAccuracy').textContent = `دقة النقلات: ${accuracy}% | متوسط خسارة السنتيبون (ACPL): ${acpl.toFixed(1)}`;
+            document.getElementById('resultRank').textContent = getRankTitle(accuracy, performanceScore);
             document.getElementById('resultDetail').textContent =
                 `عدد النقلات المحللة: ${movesCount} | رائعة: ${moveCountsByLabel.brilliant} | الأفضل: ${moveCountsByLabel.best} | أخطاء فادحة: ${moveCountsByLabel.blunder}.`;
         }
@@ -479,7 +553,7 @@
                     list.innerHTML += `<div class="bg-slate-900 border border-slate-700 p-3 rounded flex justify-between items-center">
                         <div>
                             <p class="font-bold">${val.name}</p>
-                            <p class="text-xs text-slate-400">عدد النقلات: ${val.moves || '-'}</p>
+                            <p class="text-xs text-slate-400">النقلات: ${val.moves || '-'} | الدقة: ${val.accuracy ?? '-'}%</p>
                         </div>
                         <span class="text-amber-400 font-extrabold text-lg">${val.elo}</span>
                     </div>`;
@@ -488,6 +562,7 @@
         }
 
         initStockfishWorker();
+        updateEvalBar(0, null);
         renderBoard();
     </script>
 </body>
