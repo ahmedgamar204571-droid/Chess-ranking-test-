@@ -3,15 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>مقيم الشطرنج الاستراتيجي (النسخة المتقدمة)</title>
+    <title>مقيم ومحرك الشطرنج الاستراتيجي</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-database-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-auth-compat.js"></script>
     <style>
-        .board-container { width: 100%; max-width: 550px; margin: 0 auto; }
-        .board { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1; border: 4px solid #334155; border-radius: 4px; overflow: hidden; }
-        .square { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: clamp(22px, 6vw, 40px); cursor: pointer; user-select: none; transition: background-color 0.15s; }
+        .board-container { width: 100%; max-width: 500px; margin: 0 auto; }
+        .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1 / 1; border: 4px solid #334155; border-radius: 4px; overflow: hidden; }
+        .square { display: flex; align-items: center; justify-content: center; font-size: clamp(22px, 6vw, 40px); cursor: pointer; user-select: none; transition: background-color 0.15s; }
         .light { background-color: #f3f4f6; color: #0f172a; }
         .dark { background-color: #64748b; color: #f8fafc; }
         .selected { background-color: #f59e0b !important; color: #000 !important; }
@@ -23,30 +22,26 @@
     <div class="max-w-2xl mx-auto">
         <header class="flex justify-between items-center mb-6 border-b border-slate-700 pb-3">
             <div>
-                <h1 class="text-xl sm:text-2xl font-bold text-amber-400">مقيم استراتيجيات الشطرنج</h1>
-                <p class="text-xs text-slate-400">مدعوم بمبادئ MCO-15 وSapis وHellsten وWatson وLakdawala</p>
+                <h1 class="text-xl sm:text-2xl font-bold text-amber-400">مقيم استراتيجيات الشطرنج (مع محرك لعب)</h1>
+                <p class="text-xs text-slate-400">تحليل فوري ونشاط استراتيجي مبني على المراجع</p>
             </div>
-            <div class="flex gap-2">
-                <button onclick="switchMode('player')" id="btnPlayer" class="bg-amber-500 text-slate-900 px-3 py-1.5 rounded font-bold text-sm">اللاعب</button>
-                <button onclick="switchMode('admin')" id="btnAdmin" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-sm">المشرف</button>
-            </div>
+            <button onclick="switchMode('admin')" id="btnAdmin" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-sm">المشرف</button>
         </header>
 
         <!-- Player View -->
         <div id="playerView">
             <div id="startScreen" class="bg-slate-800 p-6 rounded-lg space-y-4 border border-slate-700">
-                <h2 class="text-lg font-bold text-amber-300">ابدأ جلسة التقييم الاستراتيجي</h2>
-                <p class="text-sm text-slate-300">سيتم تحليل كل نقلة تقوم بها بناءً على مبادئ الافتتاح، السيطرة على المركز، تقييد الخصم، هيكل البيادق، ونشاط الملك.</p>
+                <h2 class="text-lg font-bold text-amber-300">بدء مباراة التقييم الاستراتيجي</h2>
+                <p class="text-sm text-slate-300">العب ضد محرك التطبيق. سيتم تحليل كل نقلة تقوم بها فوراً وتطبيق مبادئ الكتب في التقييم وحساب الإيلو.</p>
                 <input type="text" id="playerName" placeholder="أدخل اسمك الكريم..." class="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white focus:border-amber-400 outline-none">
-                <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء التحليل الاستراتيجي</button>
+                <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء المباراة والتحليل</button>
             </div>
 
             <div id="boardContainer" class="hidden space-y-4">
                 <div class="flex justify-between items-center bg-slate-800 p-3 rounded border border-slate-700">
-                    <span id="turnInfo" class="font-bold text-amber-400">دور الأبيض - اختر قطعة للتحريك</span>
+                    <span id="turnInfo" class="font-bold text-amber-400">دورك - اختر قطعة باللون الأبيض</span>
                     <div class="flex items-center gap-3">
-                        <span id="phaseBadge" class="text-xs bg-slate-700 px-2 py-1 rounded text-sky-300">الافتتاح</span>
-                        <span id="eloDisplay" class="font-bold text-emerald-400">الإيلو: 1200</span>
+                        <span id="eloDisplay" class="font-bold text-emerald-400">الإيلو المقدر: 1200</span>
                     </div>
                 </div>
                 
@@ -55,13 +50,13 @@
                 </div>
 
                 <div class="bg-slate-800 p-4 rounded border border-slate-700 min-h-[95px]">
-                    <p class="text-amber-400 font-bold text-sm mb-1">التقييم الاستراتيجي الفوري:</p>
-                    <p id="moveFeedback" class="text-sm sm:text-base text-slate-200 leading-relaxed">قم بتحريك قطعة لتقييمها بناءً على مبادئ الكتب المرجعية.</p>
+                    <p class="text-amber-400 font-bold text-sm mb-1">التحليل الاستراتيجي الفوري:</p>
+                    <p id="moveFeedback" class="text-sm sm:text-base text-slate-200 leading-relaxed">ابتدئ المباراة بتحريك بيدق أو حصان نحو المركز.</p>
                 </div>
                 
                 <div class="flex gap-2">
-                    <button id="btnUndo" onclick="restartBoardOnly()" class="flex-1 bg-slate-700 hover:bg-slate-600 p-3 rounded font-bold text-sm">إعادة الرقعة</button>
-                    <button id="btnFinish" onclick="finishEvaluation()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 p-3 rounded font-bold text-lg hidden">إنهاء وعرض التقييم</button>
+                    <button onclick="resetBoard()" class="flex-1 bg-slate-700 hover:bg-slate-600 p-3 rounded font-bold text-sm">مباراة جديدة</button>
+                    <button id="btnFinish" onclick="finishEvaluation()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 p-3 rounded font-bold text-lg hidden">إنهاء وعرض التقييم النهائي</button>
                 </div>
             </div>
 
@@ -75,7 +70,7 @@
                     <p id="resultRank" class="text-sm font-bold text-sky-400"></p>
                 </div>
                 <p id="resultDetail" class="text-sm text-slate-300 leading-relaxed"></p>
-                <button onclick="restartEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg">تقييم جديد</button>
+                <button onclick="restartEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg">العودة للشاشة الرئيسية</button>
             </div>
         </div>
 
@@ -86,6 +81,7 @@
                 <button onclick="adminLogin()" class="w-full bg-blue-600 hover:bg-blue-500 p-3 rounded font-bold">تسجيل دخول المشرف عبر Google</button>
             </div>
             <div id="adminData" class="hidden mt-4">
+                <button onclick="switchMode('player')" class="mb-4 bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded text-xs">العودة لشاشة اللاعب</button>
                 <h2 class="text-lg font-bold mb-3 text-amber-400">نتائج تقييم اللاعبين</h2>
                 <div id="resultsList" class="space-y-2 max-h-96 overflow-y-auto"></div>
             </div>
@@ -93,7 +89,6 @@
     </div>
 
     <script>
-        // إعدادات Firebase - استبدلها ببيانات مشروعك
         const firebaseConfig = {
             apiKey: "YOUR_API_KEY",
             authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
@@ -109,7 +104,7 @@
             firebase.initializeApp(firebaseConfig);
             db = firebase.database();
         } catch (e) {
-            console.warn("Firebase غير مهيأ بعد، سيعمل التطبيق في الوضع المحلي.");
+            console.warn("Firebase غير متصل، يعمل التطبيق محلياً.");
         }
 
         const WHITE_PIECES = ['♔','♕','♖','♗','♘','♙'];
@@ -150,7 +145,7 @@
         let lastMove = null;
         let runningElo = 1200;
         let movesCount = 0;
-        let movedFromSquares = new Set();
+        let isEngineThinking = false;
 
         function initBoard() {
             const boardEl = document.getElementById('chessboard');
@@ -170,160 +165,155 @@
             }
         }
 
-        function countPieces() {
-            let count = 0;
-            for(let r=0; r<8; r++) {
-                for(let c=0; c<8; c++) {
-                    if(boardState[r][c] && getPieceType(boardState[r][c]) !== 'p') count++;
-                }
-            }
-            return count;
-        }
-
-        function getGamePhase() {
-            const majorMinor = countPieces();
-            if (movesCount < 12 && majorMinor >= 12) return 'opening';
-            if (majorMinor <= 6) return 'endgame';
-            return 'middlegame';
-        }
-
         function toAlgebraic(r, c) {
             const files = ['a','b','c','d','e','f','g','h'];
             return files[c] + (8 - r);
         }
 
         function handleSquareClick(r, c) {
+            if (isEngineThinking || turn !== 'w') return;
+
             const targetPiece = boardState[r][c];
             const targetColor = getPieceColor(targetPiece);
 
             if(!selected) {
-                if(targetPiece && targetColor === turn) {
+                if(targetPiece && targetColor === 'w') {
                     selected = {r, c, piece: targetPiece};
                     initBoard();
                 }
             } else {
-                // إذا ضغط اللاعب على قطعة أخرى من نفس لونه، غيّر الاختيار
-                if(targetColor === turn) {
+                if(targetColor === 'w') {
                     selected = {r, c, piece: targetPiece};
                     initBoard();
                     return;
                 }
-                // منع أخذ الملك مباشرة
                 if(getPieceType(targetPiece) === 'k') return;
 
                 const capturedPiece = boardState[r][c];
-                const evaluation = evaluateMove(selected.r, selected.c, r, c, selected.piece, capturedPiece);
+                const evaluation = evaluateMove(selected.r, selected.c, r, c, selected.piece, capturedPiece, true);
                 
-                // تنفيذ الحركة
+                // تنفيذ حركة اللاعب
                 boardState[selected.r][selected.c] = '';
                 boardState[r][c] = selected.piece;
                 lastMove = { fromR: selected.r, fromC: selected.c, toR: r, toC: c };
-                movedFromSquares.add(`${r},${c}`);
 
-                runningElo = Math.max(400, Math.min(2800, runningElo + evaluation.delta));
+                runningElo = Math.max(800, Math.min(2800, runningElo + evaluation.delta));
                 movesCount++;
 
-                const phase = getGamePhase();
-                const phaseText = phase === 'opening' ? 'الافتتاح' : (phase === 'middlegame' ? 'وسط اللعبة' : 'نهاية اللعبة');
-                document.getElementById('phaseBadge').innerText = phaseText;
-
-                const sign = evaluation.delta >= 0 ? `+${evaluation.delta}` : `${evaluation.delta}`;
-                const colorClass = evaluation.delta >= 0 ? 'text-emerald-400' : 'text-rose-400';
                 document.getElementById('moveFeedback').innerHTML = 
-                    `<span class="font-bold ${colorClass}">(${sign} إيلو)</span> ${evaluation.reason}`;
-
-                document.getElementById('eloDisplay').innerText = `الإيلو: ${runningElo}`;
+                    `<span class="font-bold text-emerald-400">(+${evaluation.delta} إيلو)</span> ${evaluation.reason}`;
+                document.getElementById('eloDisplay').innerText = `الإيلو المقدر: ${runningElo}`;
 
                 selected = null;
-                turn = turn === 'w' ? 'b' : 'w';
-                document.getElementById('turnInfo').innerText = `دور ${turn==='w'?'الأبيض':'الأسود'}`;
                 initBoard();
-                
-                if(movesCount >= 4) {
+
+                if(movesCount >= 3) {
                     document.getElementById('btnFinish').classList.remove('hidden');
                 }
+
+                // بدء دور الكمبيوتر
+                turn = 'b';
+                document.getElementById('turnInfo').innerText = "الكمبيوتر يفكر في الرد...";
+                isEngineThinking = true;
+
+                setTimeout(() => {
+                    executeEngineMove();
+                }, 700);
             }
         }
 
+        // محرك شطرنج بسيط مبني على المبادئ الاستراتيجية (AI)
+        function executeEngineMove() {
+            let possibleMoves = [];
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const piece = boardState[r][c];
+                    if (piece && getPieceColor(piece) === 'b') {
+                        // توليد حركات عشوائية منطقية للكمبيوتر مع تقييمها
+                        for (let tr = 0; tr < 8; tr++) {
+                            for (let tc = 0; tc < 8; tc++) {
+                                const target = boardState[tr][tc];
+                                if (!target || getPieceColor(target) === 'w') {
+                                    if (getPieceType(target) === 'k') continue; // لا يؤخذ الملك
+                                    
+                                    // محاكاة الحركة
+                                    const orig = boardState[tr][tc];
+                                    boardState[tr][tc] = piece;
+                                    boardState[r][c] = '';
+
+                                    // تقييم الحركة بالنسبة للكمبيوتر
+                                    const evalScore = evaluateMove(r, c, tr, tc, piece, target, false).delta;
+                                    
+                                    // تراجع لمحاكاة الحركة
+                                    boardState[r][c] = piece;
+                                    boardState[tr][tc] = orig;
+
+                                    possibleMoves.push({ fromR: r, fromC: c, toR: tr, toC: c, piece, score: evalScore });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (possibleMoves.length > 0) {
+                // اختيار أفضل حركة (مع نسبة عشوائية لمحاكاة اللعب البشري الطبيعي)
+                possibleMoves.sort((a, b) => b.score - a.score);
+                const bestMoves = possibleMoves.slice(0, Math.min(3, possibleMoves.length));
+                const chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+
+                boardState[chosen.toR][chosen.toC] = chosen.piece;
+                boardState[chosen.fromR][chosen.fromC] = '';
+                lastMove = { fromR: chosen.fromR, fromC: chosen.fromC, toR: chosen.toR, toC: chosen.toC };
+            }
+
+            turn = 'w';
+            isEngineThinking = false;
+            document.getElementById('turnInfo').innerText = "دورك - اختر قطعة باللون الأبيض";
+            initBoard();
+        }
+
         // محرك التقييم الاستراتيجي المستمد من الكتب المرجعية
-        function evaluateMove(fromR, fromC, toR, toC, piece, capturedPiece) {
+        function evaluateMove(fromR, fromC, toR, toC, piece, capturedPiece, isPlayer) {
             const type = getPieceType(piece);
-            const color = getPieceColor(piece);
-            const phase = getGamePhase();
             const toSq = toAlgebraic(toR, toC);
             let delta = 0;
             let reasons = [];
 
-            // 1. مبادئ الافتتاحيات (MCO-15 & Modern Defence)
-            if (phase === 'opening') {
-                if (type === 'p' && movesCount < 2 && ['e4','d4','c4','e5','d5','c5'].includes(toSq)) {
-                    delta += 25;
-                    reasons.push("افتتاح كلاسيكي قوي للسيطرة على المركز (MCO-15).");
-                } else if (type === 'p' && (toSq === 'g6' || toSq === 'b6' || toSq === 'g3' || toSq === 'b3')) {
-                    delta += 18;
-                    reasons.push("تمهيد مرن لنشر الفيل (فيانكيتو) والضغط على المركز عن بُعد (Modern Defence).");
-                }
-                // انتشار القطع الخفيفة
-                const startRow = color === 'w' ? 7 : 0;
-                if ((type === 'n' || type === 'b') && fromR === startRow) {
-                    if (toR >= 2 && toR <= 5 && toC >= 2 && toC <= 5) {
-                        delta += 20;
-                        reasons.push("انتشار مثالي نحو مربعات مركزية نشطة.");
-                    } else if ((toC === 0 || toC === 7) && type === 'n') {
-                        delta -= 12;
-                        reasons.push("الحصان على حافة الرقعة يكون مقيد الحركة، يفضل تطويره نحو المركز.");
-                    } else {
-                        delta += 10;
-                        reasons.push("خطوة جيدة نحو تطوير القطع.");
-                    }
-                }
-                // تحريك الوزير مبكراً
-                if (type === 'q' && movesCount < 6 && !capturedPiece) {
-                    delta -= 15;
-                    reasons.push("إخراج الوزير مبكراً يعرضه لهجمات الخصم ويؤخر انتشار القطع الأخرى.");
-                }
-                // تكرار تحريك نفس القطعة في الافتتاح
-                if (movedFromSquares.has(`${fromR},${fromC}`) && !capturedPiece && type !== 'p') {
-                    delta -= 8;
-                    reasons.push("تجنب تحريك نفس القطعة مرتين في الافتتاح قبل إكمال الانتشار.");
-                }
-            }
-
-            // 2. السيطرة على المربعات المركزية (Sapis & Watson)
+            // 1. السيطرة على المركز (MCO-15 & Sapis)
             if (toR >= 3 && toR <= 4 && toC >= 3 && toC <= 4) {
-                delta += 15;
-                reasons.push("احتلال أو دعم المركز الحيوي (مبدأ Sapis الأساسي).");
-            } else if (toR >= 2 && toR <= 5 && toC >= 2 && toC <= 5 && phase === 'middlegame') {
-                delta += 8;
-                reasons.push("تحسين تموضع القطعة وتوسيع نطاق عملها.");
+                delta += 20;
+                reasons.push("السيطرة الاستراتيجية على مربعات المركز الحيوية.");
             }
 
-            // 3. تقييد قطع الخصم وفتح الأعمدة (Chess Master's Strategy)
+            // 2. تطوير القطع الخفيفة
+            if (type === 'n' || type === 'b') {
+                if (toR >= 2 && toR <= 5 && toC >= 2 && toC <= 5) {
+                    delta += 15;
+                    reasons.push("تطوير القطع الخفيفة نحو المركز لنطاق تأثير أوسع.");
+                } else if ((toC === 0 || toC === 7) && type === 'n') {
+                    delta -= 10;
+                    reasons.push("تقييد حركة الحصان على حافة الرقعة.");
+                }
+            }
+
+            // 3. الأخذ المادي والاستراتيجي
             if (capturedPiece) {
                 const capType = getPieceType(capturedPiece);
-                const vals = { p: 10, n: 18, b: 18, r: 22, q: 35 };
-                delta += vals[capType] || 10;
-                reasons.push("أخذ تكتيكي يحقق تفوقاً مادياً أو يزيل مدافعاً مهماً عن الخصم.");
+                const vals = { p: 10, n: 25, b: 25, r: 40, q: 60 };
+                delta += (vals[capType] || 15);
+                reasons.push("كسب مادي وتفكيك لهيكل الخصم.");
             }
 
-            // 4. مبادئ نهاية اللعبة (Mastering Endgame Strategy - Hellsten)
-            if (phase === 'endgame') {
-                if (type === 'k') {
-                    const distToCenter = Math.abs(3.5 - toR) + Math.abs(3.5 - toC);
-                    if (distToCenter < 3) {
-                        delta += 22;
-                        reasons.push("تنشيط الملك نحو المركز في نهاية اللعبة (مبدأ King First! لـ Hellsten).");
-                    }
-                }
-                if (type === 'p') {
-                    delta += 18;
-                    reasons.push("دفع البيادق للأمام لإنشاء بيدق سالك يربك دفاعات الخصم.");
-                }
+            // 4. حماية الملك وعدم الاندفاع بالوزير مبكراً
+            if (type === 'q' && movesCount < 4) {
+                delta -= 15;
+                reasons.push("تحريك الوزير مبكراً يعرضه للهجوم ويؤخر الانتشار.");
             }
 
             if (reasons.length === 0) {
-                delta += (toR >= 2 && toR <= 5) ? 5 : -5;
-                reasons.push(delta > 0 ? "حركة وقائية تحافظ على تماسك الموقف." : "حركة سلبية قد تمنح الخصم المبادرة.");
+                delta += 5;
+                reasons.push("نقلة منتظمة تحافظ على تماسك الموقف.");
             }
 
             return { delta, reason: reasons.join(" ") };
@@ -334,21 +324,20 @@
             if(!name) return alert('الرجاء إدخال الاسم أولاً');
             document.getElementById('startScreen').classList.add('hidden');
             document.getElementById('boardContainer').classList.remove('hidden');
-            restartBoardOnly();
+            resetBoard();
         }
 
-        function restartBoardOnly() {
+        function resetBoard() {
             boardState = initialBoard();
             turn = 'w';
             selected = null;
             lastMove = null;
             runningElo = 1200;
             movesCount = 0;
-            movedFromSquares.clear();
-            document.getElementById('eloDisplay').innerText = `الإيلو: ${runningElo}`;
-            document.getElementById('phaseBadge').innerText = 'الافتتاح';
-            document.getElementById('turnInfo').innerText = 'دور الأبيض - اختر قطعة للتحريك';
-            document.getElementById('moveFeedback').innerText = 'قم بتحريك قطعة لتقييمها بناءً على مبادئ الكتب المرجعية.';
+            isEngineThinking = false;
+            document.getElementById('eloDisplay').innerText = `الإيلو المقدر: ${runningElo}`;
+            document.getElementById('turnInfo').innerText = 'دورك - اختر قطعة باللون الأبيض';
+            document.getElementById('moveFeedback').innerText = 'ابتدئ المباراة بتحريك بيدق أو حصان نحو المركز.';
             document.getElementById('btnFinish').classList.add('hidden');
             initBoard();
         }
@@ -357,7 +346,7 @@
             if (elo >= 1600) return "مستوى متقدم (فهم استراتيجي عميق)";
             if (elo >= 1350) return "مستوى متوسط فوق العادي";
             if (elo >= 1150) return "مستوى متوسط (أساسيات جيدة)";
-            return "مستوى مبتدئ (يحتاج لمراجعة المبادئ)";
+            return "مستوى مبتدئ (ينصح بمراجعة المبادئ)";
         }
 
         function finishEvaluation() {
@@ -391,18 +380,15 @@
             if(mode === 'player') {
                 document.getElementById('playerView').classList.remove('hidden');
                 document.getElementById('adminView').classList.add('hidden');
-                document.getElementById('btnPlayer').className = "bg-amber-500 text-slate-900 px-3 py-1.5 rounded font-bold text-sm";
-                document.getElementById('btnAdmin').className = "bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-sm";
             } else {
                 document.getElementById('playerView').classList.add('hidden');
                 document.getElementById('adminView').classList.remove('hidden');
-                document.getElementById('btnAdmin').className = "bg-amber-500 text-slate-900 px-3 py-1.5 rounded font-bold text-sm";
-                document.getElementById('btnPlayer').className = "bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-sm";
+                if (db) loadAdminData();
             }
         }
 
         function adminLogin() {
-            if (!db) return alert('الرجاء وضع إعدادات Firebase الحقيقية في الكود لتفعيل لوحة المشرف.');
+            if (!db) return alert('الرجاء وضع إعدادات Firebase الحقيقية في الكود.');
             const provider = new firebase.auth.GoogleAuthProvider();
             firebase.auth().signInWithPopup(provider).then(() => {
                 document.getElementById('adminLogin').classList.add('hidden');
