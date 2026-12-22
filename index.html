@@ -1,4 +1,3 @@
-<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8">
@@ -34,7 +33,7 @@
         <header class="flex justify-between items-center mb-6 border-b border-slate-700 pb-3">
             <div>
                 <h1 class="text-xl sm:text-2xl font-bold text-amber-400">مقيم استراتيجيات الشطرنج (Stockfish + chess.js)</h1>
-                <p class="text-xs text-slate-400">دقة مبنية على احتمالية الفوز + ACPL + تقييم تراكمي</p>
+                <p class="text-xs text-slate-400">تقييم ديناميكي واقعي يعتمد على حجم الأخطاء الفعلي</p>
             </div>
             <button onclick="switchMode('admin')" id="btnAdmin" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-sm">المشرف</button>
         </header>
@@ -42,7 +41,7 @@
         <div id="playerView">
             <div id="startScreen" class="bg-slate-800 p-6 rounded-lg space-y-4 border border-slate-700">
                 <h2 class="text-lg font-bold text-amber-300">بدء مباراة التقييم الاستراتيجي</h2>
-                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. تُحسب دقة كل نقلة من تغيّر احتمالية الفوز، ويُحدَّث تقييمك التراكمي بعد كل مباراة.</p>
+                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. يتم احتساب التقييم بناءً على الدقة ونسبة الخطأ التراكمي ليعطي نتيجة واقعية ومتوازنة.</p>
                 <input type="text" id="playerName" placeholder="أدخل اسمك الكريم..." class="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white focus:border-amber-400 outline-none">
                 <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء المباراة والتحليل</button>
             </div>
@@ -53,7 +52,7 @@
                     <div class="flex items-center gap-3 text-sm flex-wrap">
                         <span id="engineStatus" class="text-sky-400">المحرك: جاري التحميل...</span>
                         <span id="accuracyDisplay" class="font-bold text-cyan-300">الدقة: 100%</span>
-                        <span id="eloDisplay" class="font-bold text-emerald-400">تقييم الجيم: 600</span>
+                        <span id="eloDisplay" class="font-bold text-emerald-400">تقييم الجيم: 800</span>
                     </div>
                 </div>
 
@@ -141,7 +140,7 @@
         }
 
         const PIECE_GLYPHS = {
-            w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+            w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '' },
             b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
         };
 
@@ -234,7 +233,6 @@
             });
         }
 
-        // تحويل التقييم إلى احتمالية فوز بين 0 و 100 (أقرب لمعيار Win% في التحليل الحديث)
         function cpToWinPercent(cp, mateIn = null) {
             if (typeof mateIn === 'number' && mateIn !== 0) {
                 return mateIn > 0 ? 100 : 0;
@@ -256,9 +254,14 @@
         }
 
         function estimateGameRating(accuracy, acpl) {
-            // تقدير تقريبي لمستوى الجيم بناءً على الدقة وACPL (وليس تقييم FIDE/Chess.com الرسمي)
-            const raw = 200 + Math.pow(Math.max(0, accuracy) / 100, 1.65) * 1850 - Math.min(acpl, 300) * 0.6;
-            return Math.round(Math.max(200, Math.min(2600, raw)));
+            if (accuracy < 50 && acpl > 100) {
+                return Math.max(400, Math.round(500 + (accuracy / 50) * 350));
+            }
+            const base = 800;
+            const accuracyBonus = (accuracy / 100) * 850;
+            const acplPenalty = Math.min(600, acpl * 1.2);
+            const estimated = base + accuracyBonus - acplPenalty;
+            return Math.max(400, Math.min(2200, Math.round(estimated)));
         }
 
         function updateCumulativeRating(playerName, gameRating) {
@@ -513,7 +516,7 @@
             moveCountsByLabel = { brilliant: 0, great: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
             document.getElementById('promotionModal').classList.add('hidden');
             document.getElementById('btnFinish').classList.add('hidden');
-            document.getElementById('eloDisplay').textContent = 'تقييم الجيم: 600';
+            document.getElementById('eloDisplay').textContent = 'تقييم الجيم: 800';
             document.getElementById('accuracyDisplay').textContent = 'الدقة: 100%';
             document.getElementById('turnInfo').textContent = 'دورك - اختر قطعة باللون الأبيض';
             document.getElementById('moveFeedback').textContent = 'ابدأ المباراة بتحريك بيدق أو حصان.';
@@ -523,8 +526,8 @@
         }
 
         function getRankTitle(accuracy) {
-            if (accuracy >= 88) return 'أداء ممتاز جداً (تقديري)';
-            if (accuracy >= 75) return 'أداء جيد (تقديري)';
+            if (accuracy >= 85) return 'أداء ممتاز جداً (تقديري)';
+            if (accuracy >= 70) return 'أداء جيد (تقديري)';
             if (accuracy >= 55) return 'أداء متوسط (تقديري)';
             return 'يحتاج مراجعة الأخطاء التكتيكية (تقديري)';
         }
