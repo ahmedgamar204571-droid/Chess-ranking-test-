@@ -9,7 +9,8 @@
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-database-compat.js"></script>
     <style>
         .board-container { width: 100%; max-width: 500px; margin: 0 auto; position: relative; }
-        .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1 / 1; border: 4px solid #334155; border-radius: 4px; overflow: hidden; }
+        /* direction: ltr يمنع انعكاس الأعمدة (a-h) بسبب اتجاه الصفحة العربي RTL */
+        .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1 / 1; border: 4px solid #334155; border-radius: 4px; overflow: hidden; direction: ltr; }
         .square { display: flex; align-items: center; justify-content: center; font-size: clamp(24px, 7vw, 42px); cursor: pointer; user-select: none; transition: background-color 0.15s; font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", sans-serif; font-variant-emoji: text; }
         .light { background-color: #e2e8f0; }
         .dark { background-color: #64748b; }
@@ -37,7 +38,7 @@
         <div id="playerView">
             <div id="startScreen" class="bg-slate-800 p-6 rounded-lg space-y-4 border border-slate-700">
                 <h2 class="text-lg font-bold text-amber-300">بدء مباراة التقييم الاستراتيجي</h2>
-                <p class="text-sm text-slate-300">العب ضد محرك التطبيق وفق قواعد الشطرنج الرسمية. سيتم تحليل كل نقلة تقوم بها فوراً وتطبيق مبادئ الكتب في التقييم وحساب الإيلو.</p>
+                <p class="text-sm text-slate-300">العب ضد محرك التطبيق وفق قواعد الشطرنج الرسمية (بما فيها التبييت، الأكل بالتخطي، وترقية الجندي). سيتم تحليل كل نقلة تقوم بها فوراً.</p>
                 <input type="text" id="playerName" placeholder="أدخل اسمك الكريم..." class="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white focus:border-amber-400 outline-none">
                 <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء المباراة والتحليل</button>
             </div>
@@ -144,7 +145,8 @@
             return null;
         }
 
-        // القطع السوداء في الأعلى (صف 0 و 1) والبيضاء في الأسفل (صف 6 و 7)
+        // الصف 0 و 1 للأسود (a8-h8)، الصف 6 و 7 للأبيض (a1-h1)
+        // الوزير على العمود d (index 3) والملك على العمود e (index 4)
         function initialBoard() {
             return [
                 ['♜','♞','♝','♛','♚','♝','♞','♜'],
@@ -166,8 +168,16 @@
         let movesCount = 0;
         let isEngineThinking = false;
         let pendingPromotion = null;
+        let gameOver = false;
 
-        // التحقق من خلو المسار بين مربعين (للقلعة والفيل والوزير)
+        // تتبع حقوق التبييت والأكل بالتخطي (En Passant)
+        let castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
+        let enPassantTarget = null; // { r, c } للمربع الفارغ الذي يمكن الأكل فيه بالتخطي
+
+        function cloneBoard(board) {
+            return board.map(row => row.slice());
+        }
+
         function isPathClear(board, fromR, fromC, toR, toC) {
             const dr = Math.sign(toR - fromR);
             const dc = Math.sign(toC - fromC);
@@ -181,8 +191,8 @@
             return true;
         }
 
-        // التحقق من قواعد الحركة الأساسية للقطعة بدون فحص الكش
-        function isPseudoLegalMove(board, fromR, fromC, toR, toC) {
+        // التحقق من قواعد الحركة الأساسية (شامل الأكل بالتخطي بدون التبييت)
+        function isPseudoLegalMove(board, fromR, fromC, toR, toC, epTarget = enPassantTarget) {
             const piece = board[fromR][fromC];
             if (!piece) return false;
             const color = getPieceColor(piece);
@@ -198,13 +208,15 @@
             if (type === 'p') {
                 const dir = color === 'w' ? -1 : 1;
                 const startRow = color === 'w' ? 6 : 1;
-                // حركة للأمام
                 if (dc === 0) {
                     if (dr === dir && !target) return true;
                     if (fromR === startRow && dr === 2 * dir && !target && !board[fromR + dir][fromC]) return true;
                 }
-                // أخذ قطري
-                if (adc === 1 && dr === dir && target && getPieceColor(target) !== color) return true;
+                if (adc === 1 && dr === dir) {
+                    if (target && getPieceColor(target) !== color) return true;
+                    // الأكل بالتخطي (En Passant)
+                    if (!target && epTarget && epTarget.r === toR && epTarget.c === toC) return true;
+                }
                 return false;
             }
 
@@ -234,7 +246,24 @@
             return false;
         }
 
-        // فحص إذا كان ملك لون معين تحت تهديد (كش)
+        // فحص إذا كان مربع معين تحت هجوم من لون الخصم
+        function isSquareAttacked(board, r, c, attackerColor) {
+            for (let fr = 0; fr < 8; fr++) {
+                for (let fc = 0; fc < 8; fc++) {
+                    const p = board[fr][fc];
+                    if (p && getPieceColor(p) === attackerColor) {
+                        if (getPieceType(p) === 'p') {
+                            const dir = attackerColor === 'w' ? -1 : 1;
+                            if (fr + dir === r && Math.abs(fc - c) === 1) return true;
+                        } else if (isPseudoLegalMove(board, fr, fc, r, c, null)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
         function isKingInCheck(board, color) {
             let kr = -1, kc = -1;
             for (let r = 0; r < 8; r++) {
@@ -247,37 +276,69 @@
                 if (kr !== -1) break;
             }
             if (kr === -1) return false;
-
             const oppColor = color === 'w' ? 'b' : 'w';
-            for (let r = 0; r < 8; r++) {
-                for (let c = 0; c < 8; c++) {
-                    const p = board[r][c];
-                    if (p && getPieceColor(p) === oppColor) {
-                        if (isPseudoLegalMove(board, r, c, kr, kc)) return true;
-                    }
-                }
+            return isSquareAttacked(board, kr, kc, oppColor);
+        }
+
+        // التحقق من قانونية التبييت
+        function isLegalCastling(fromR, fromC, toR, toC) {
+            const piece = boardState[fromR][fromC];
+            if (!piece || getPieceType(piece) !== 'k') return false;
+            if (fromR !== toR || Math.abs(toC - fromC) !== 2) return false;
+
+            const color = getPieceColor(piece);
+            const oppColor = color === 'w' ? 'b' : 'w';
+            const homeRow = color === 'w' ? 7 : 0;
+            if (fromR !== homeRow || fromC !== 4) return false;
+            if (isKingInCheck(boardState, color)) return false;
+
+            if (toC === 6) {
+                // تبييت قصير (جهة الملك)
+                const hasRight = color === 'w' ? castlingRights.wK : castlingRights.bK;
+                const rook = boardState[homeRow][7];
+                if (!hasRight || getPieceType(rook) !== 'r' || getPieceColor(rook) !== color) return false;
+                if (boardState[homeRow][5] !== '' || boardState[homeRow][6] !== '') return false;
+                if (isSquareAttacked(boardState, homeRow, 5, oppColor) || isSquareAttacked(boardState, homeRow, 6, oppColor)) return false;
+                return true;
+            } else if (toC === 2) {
+                // تبييت طويل (جهة الوزير)
+                const hasRight = color === 'w' ? castlingRights.wQ : castlingRights.bQ;
+                const rook = boardState[homeRow][0];
+                if (!hasRight || getPieceType(rook) !== 'r' || getPieceColor(rook) !== color) return false;
+                if (boardState[homeRow][1] !== '' || boardState[homeRow][2] !== '' || boardState[homeRow][3] !== '') return false;
+                if (isSquareAttacked(boardState, homeRow, 3, oppColor) || isSquareAttacked(boardState, homeRow, 2, oppColor)) return false;
+                return true;
             }
             return false;
         }
 
-        // التحقق من قانونية النقلة كاملة (بما في ذلك عدم تعريض الملك للكش)
+        // التحقق من قانونية النقلة كاملة
         function isLegalMove(fromR, fromC, toR, toC) {
             const piece = boardState[fromR][fromC];
             if (!piece) return false;
             const color = getPieceColor(piece);
-            if (!isPseudoLegalMove(boardState, fromR, fromC, toR, toC)) return false;
+            const type = getPieceType(piece);
+
+            // حالة التبييت
+            if (type === 'k' && fromR === toR && Math.abs(toC - fromC) === 2) {
+                return isLegalCastling(fromR, fromC, toR, toC);
+            }
+
+            if (!isPseudoLegalMove(boardState, fromR, fromC, toR, toC, enPassantTarget)) return false;
 
             const target = boardState[toR][toC];
             if (target && getPieceType(target) === 'k') return false;
 
-            // محاكاة الحركة للتحقق من الكش
-            boardState[toR][toC] = piece;
-            boardState[fromR][fromC] = '';
-            const inCheck = isKingInCheck(boardState, color);
-            boardState[fromR][fromC] = piece;
-            boardState[toR][toC] = target;
+            // محاكاة النقلة للتحقق من عدم تعريض الملك للكش
+            const tempBoard = cloneBoard(boardState);
+            const isEnPassant = (type === 'p' && !target && enPassantTarget && enPassantTarget.r === toR && enPassantTarget.c === toC);
+            tempBoard[toR][toC] = piece;
+            tempBoard[fromR][fromC] = '';
+            if (isEnPassant) {
+                tempBoard[fromR][toC] = '';
+            }
 
-            return !inCheck;
+            return !isKingInCheck(tempBoard, color);
         }
 
         function getLegalMovesForSquare(r, c) {
@@ -288,6 +349,77 @@
                 }
             }
             return moves;
+        }
+
+        function hasAnyLegalMove(color) {
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = boardState[r][c];
+                    if (p && getPieceColor(p) === color) {
+                        if (getLegalMovesForSquare(r, c).length > 0) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // تحديث حالة التبييت والأكل بالتخطي وتطبيق النقلة
+        function applyMoveOnBoard(fromR, fromC, toR, toC) {
+            const piece = boardState[fromR][fromC];
+            const color = getPieceColor(piece);
+            const type = getPieceType(piece);
+            const target = boardState[toR][toC];
+
+            let capturedPiece = target;
+            let isCastle = false;
+            let isEnPassant = false;
+
+            // التحقق من الأكل بالتخطي
+            if (type === 'p' && !target && enPassantTarget && enPassantTarget.r === toR && enPassantTarget.c === toC) {
+                isEnPassant = true;
+                capturedPiece = boardState[fromR][toC];
+                boardState[fromR][toC] = '';
+            }
+
+            // تنفيذ النقل الأساسي
+            boardState[toR][toC] = piece;
+            boardState[fromR][fromC] = '';
+
+            // تنفيذ نقل القلعة في حالة التبييت
+            if (type === 'k' && fromR === toR && Math.abs(toC - fromC) === 2) {
+                isCastle = true;
+                if (toC === 6) {
+                    boardState[fromR][5] = boardState[fromR][7];
+                    boardState[fromR][7] = '';
+                } else if (toC === 2) {
+                    boardState[fromR][3] = boardState[fromR][0];
+                    boardState[fromR][0] = '';
+                }
+            }
+
+            // تحديث مربع الأكل بالتخطي للنقلة التالية
+            if (type === 'p' && Math.abs(toR - fromR) === 2) {
+                enPassantTarget = { r: (fromR + toR) / 2, c: fromC };
+            } else {
+                enPassantTarget = null;
+            }
+
+            // تحديث حقوق التبييت
+            if (type === 'k') {
+                if (color === 'w') { castlingRights.wK = false; castlingRights.wQ = false; }
+                else { castlingRights.bK = false; castlingRights.bQ = false; }
+            }
+            if (fromR === 7 && fromC === 0) castlingRights.wQ = false;
+            if (fromR === 7 && fromC === 7) castlingRights.wK = false;
+            if (fromR === 0 && fromC === 0) castlingRights.bQ = false;
+            if (fromR === 0 && fromC === 7) castlingRights.bK = false;
+            if (toR === 7 && toC === 0) castlingRights.wQ = false;
+            if (toR === 7 && toC === 7) castlingRights.wK = false;
+            if (toR === 0 && toC === 0) castlingRights.bQ = false;
+            if (toR === 0 && toC === 7) castlingRights.bK = false;
+
+            lastMove = { fromR, fromC, toR, toC };
+            return { capturedPiece, isCastle, isEnPassant };
         }
 
         function initBoard() {
@@ -312,7 +444,8 @@
                     }
                     const isTarget = legalTargets.some(m => m.r === r && m.c === c);
                     if (isTarget) {
-                        cell.classList.add(piece ? 'valid-capture' : 'valid-move');
+                        const isEpSquare = enPassantTarget && enPassantTarget.r === r && enPassantTarget.c === c && selected && getPieceType(selected.piece) === 'p';
+                        cell.classList.add((piece || isEpSquare) ? 'valid-capture' : 'valid-move');
                     }
                     cell.onclick = () => handleSquareClick(r, c);
                     boardEl.appendChild(cell);
@@ -326,7 +459,7 @@
         }
 
         function handleSquareClick(r, c) {
-            if (isEngineThinking || turn !== 'w' || pendingPromotion) return;
+            if (isEngineThinking || turn !== 'w' || pendingPromotion || gameOver) return;
 
             const targetPiece = boardState[r][c];
             const targetColor = getPieceColor(targetPiece);
@@ -349,16 +482,12 @@
                     return;
                 }
 
-                const capturedPiece = boardState[r][c];
-                const evaluation = evaluateMove(selected.r, selected.c, r, c, selected.piece, capturedPiece);
-
-                // تنفيذ حركة اللاعب
-                boardState[selected.r][selected.c] = '';
-                boardState[r][c] = selected.piece;
-                lastMove = { fromR: selected.r, fromC: selected.c, toR: r, toC: c };
+                const movingPiece = selected.piece;
+                const moveInfo = applyMoveOnBoard(selected.r, selected.c, r, c);
+                const evaluation = evaluateMove(selected.r, selected.c, r, c, movingPiece, moveInfo.capturedPiece, moveInfo.isCastle, moveInfo.isEnPassant);
 
                 // التحقق من ترقية الجندي الأبيض
-                if (getPieceType(selected.piece) === 'p' && r === 0) {
+                if (getPieceType(movingPiece) === 'p' && r === 0) {
                     pendingPromotion = { r, c, evaluation };
                     selected = null;
                     initBoard();
@@ -398,6 +527,17 @@
             }
 
             turn = 'b';
+            if (!hasAnyLegalMove('b')) {
+                gameOver = true;
+                document.getElementById('btnFinish').classList.remove('hidden');
+                if (isKingInCheck(boardState, 'b')) {
+                    document.getElementById('turnInfo').innerText = "كش مات! مبروك فوزك";
+                } else {
+                    document.getElementById('turnInfo').innerText = "تعادل بالجمود (Stalemate)!";
+                }
+                return;
+            }
+
             document.getElementById('turnInfo').innerText = "الكمبيوتر يفكر في الرد...";
             isEngineThinking = true;
 
@@ -406,7 +546,6 @@
             }, 600);
         }
 
-        // محرك شطرنج يلتزم بالنقلات القانونية فقط
         function executeEngineMove() {
             let possibleMoves = [];
             for (let r = 0; r < 8; r++) {
@@ -417,7 +556,9 @@
                             for (let tc = 0; tc < 8; tc++) {
                                 if (isLegalMove(r, c, tr, tc)) {
                                     const target = boardState[tr][tc];
-                                    const evalScore = evaluateMove(r, c, tr, tc, piece, target).delta;
+                                    const isCastle = getPieceType(piece) === 'k' && r === tr && Math.abs(tc - c) === 2;
+                                    const isEp = getPieceType(piece) === 'p' && !target && enPassantTarget && enPassantTarget.r === tr && enPassantTarget.c === tc;
+                                    const evalScore = evaluateMove(r, c, tr, tc, piece, target || (isEp ? '♙' : ''), isCastle, isEp).delta;
                                     possibleMoves.push({ fromR: r, fromC: c, toR: tr, toC: tc, piece, score: evalScore });
                                 }
                             }
@@ -431,23 +572,46 @@
                 const bestMoves = possibleMoves.slice(0, Math.min(3, possibleMoves.length));
                 const chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
 
-                boardState[chosen.toR][chosen.toC] = (getPieceType(chosen.piece) === 'p' && chosen.toR === 7) ? '♛' : chosen.piece;
-                boardState[chosen.fromR][chosen.fromC] = '';
-                lastMove = { fromR: chosen.fromR, fromC: chosen.fromC, toR: chosen.toR, toC: chosen.toC };
+                applyMoveOnBoard(chosen.fromR, chosen.fromC, chosen.toR, chosen.toC);
+                if (getPieceType(chosen.piece) === 'p' && chosen.toR === 7) {
+                    boardState[chosen.toR][chosen.toC] = '♛';
+                }
             }
 
             turn = 'w';
             isEngineThinking = false;
+            initBoard();
+
+            if (!hasAnyLegalMove('w')) {
+                gameOver = true;
+                document.getElementById('btnFinish').classList.remove('hidden');
+                if (isKingInCheck(boardState, 'w')) {
+                    document.getElementById('turnInfo').innerText = "كش مات! فاز المحرك";
+                } else {
+                    document.getElementById('turnInfo').innerText = "تعادل بالجمود (Stalemate)!";
+                }
+                return;
+            }
+
             document.getElementById('turnInfo').innerText = isKingInCheck(boardState, 'w')
                 ? "كش ملك! دافع عن ملكك الآن"
                 : "دورك - اختر قطعة باللون الأبيض";
-            initBoard();
         }
 
-        function evaluateMove(fromR, fromC, toR, toC, piece, capturedPiece) {
+        function evaluateMove(fromR, fromC, toR, toC, piece, capturedPiece, isCastle = false, isEnPassant = false) {
             const type = getPieceType(piece);
             let delta = 0;
             let reasons = [];
+
+            if (isCastle) {
+                delta += 30;
+                reasons.push("التبييت يؤمّن الملك ويُدخل القلعة إلى اللعب.");
+            }
+
+            if (isEnPassant) {
+                delta += 20;
+                reasons.push("تطبيق رائع لقاعدة الأكل بالتخطي (En Passant).");
+            }
 
             if (toR >= 3 && toR <= 4 && toC >= 3 && toC <= 4) {
                 delta += 20;
@@ -498,6 +662,9 @@
             selected = null;
             lastMove = null;
             pendingPromotion = null;
+            gameOver = false;
+            castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
+            enPassantTarget = null;
             runningElo = 1200;
             movesCount = 0;
             isEngineThinking = false;
