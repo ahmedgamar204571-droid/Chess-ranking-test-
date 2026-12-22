@@ -37,7 +37,7 @@
         <div id="playerView">
             <div id="startScreen" class="bg-slate-800 p-6 rounded-lg space-y-4 border border-slate-700">
                 <h2 class="text-lg font-bold text-amber-300">بدء مباراة التقييم الاستراتيجي</h2>
-                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. يبدأ مؤشر الأداء من 0 ويتعدل تلقائياً حسب فرق التقييم (Centipawn Loss).</p>
+                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. يبدأ مؤشر الأداء من 200 (ولا ينخفض تحتها) ويتعدل تلقائياً حسب فرق التقييم (Centipawn Loss).</p>
                 <input type="text" id="playerName" placeholder="أدخل اسمك الكريم..." class="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white focus:border-amber-400 outline-none">
                 <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء المباراة والتحليل</button>
             </div>
@@ -47,7 +47,7 @@
                     <span id="turnInfo" class="font-bold text-amber-400">دورك - اختر قطعة باللون الأبيض</span>
                     <div class="flex items-center gap-3 text-sm">
                         <span id="engineStatus" class="text-sky-400">المحرك: جاري التحميل...</span>
-                        <span id="eloDisplay" class="font-bold text-emerald-400">مؤشر الأداء: 0</span>
+                        <span id="eloDisplay" class="font-bold text-emerald-400">مؤشر الأداء: 200</span>
                     </div>
                 </div>
 
@@ -141,7 +141,7 @@
         let isEngineThinking = false;
         let gameOver = false;
 
-        let performanceScore = 0;
+        let performanceScore = 200;
         let movesCount = 0;
         let moveCountsByLabel = {
             brilliant: 0, great: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0
@@ -331,7 +331,8 @@
 
             moveCountsByLabel[classification.key]++;
             movesCount++;
-            performanceScore += classification.delta;
+            // الحد الأدنى دائماً 200 ولا ينزل تحتها أبداً
+            performanceScore = Math.max(200, performanceScore + classification.delta);
 
             document.getElementById('eloDisplay').textContent = `مؤشر الأداء: ${performanceScore}`;
             document.getElementById('moveFeedback').innerHTML =
@@ -404,12 +405,12 @@
             pendingPromotion = null;
             isEngineThinking = false;
             gameOver = false;
-            performanceScore = 0;
+            performanceScore = 200;
             movesCount = 0;
             moveCountsByLabel = { brilliant: 0, great: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
             document.getElementById('promotionModal').classList.add('hidden');
             document.getElementById('btnFinish').classList.add('hidden');
-            document.getElementById('eloDisplay').textContent = 'مؤشر الأداء: 0';
+            document.getElementById('eloDisplay').textContent = 'مؤشر الأداء: 200';
             document.getElementById('turnInfo').textContent = 'دورك - اختر قطعة باللون الأبيض';
             document.getElementById('moveFeedback').textContent = 'ابدأ المباراة بتحريك بيدق أو حصان.';
             updateStatsBar();
@@ -417,9 +418,9 @@
         }
 
         function getRankTitle(score) {
-            if (score >= 250) return 'أداء قوي جداً (تقديري)';
-            if (score >= 100) return 'أداء جيد (تقديري)';
-            if (score >= 0) return 'أداء متوسط (تقديري)';
+            if (score >= 450) return 'أداء قوي جداً (تقديري)';
+            if (score >= 300) return 'أداء جيد (تقديري)';
+            if (score >= 220) return 'أداء متوسط (تقديري)';
             return 'يحتاج مراجعة الأخطاء التكتيكية (تقديري)';
         }
 
