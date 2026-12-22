@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>مقيم ومحرك الشطرنج الاستراتيجي</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-database-compat.js"></script>
     <style>
         .board-container { width: 100%; max-width: 500px; margin: 0 auto; position: relative; }
-        /* direction: ltr يمنع انعكاس الأعمدة (a-h) بسبب اتجاه الصفحة العربي RTL */
         .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1 / 1; border: 4px solid #334155; border-radius: 4px; overflow: hidden; direction: ltr; }
         .square { display: flex; align-items: center; justify-content: center; font-size: clamp(24px, 7vw, 42px); cursor: pointer; user-select: none; transition: background-color 0.15s; font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", sans-serif; font-variant-emoji: text; }
         .light { background-color: #e2e8f0; }
@@ -28,63 +28,61 @@
     <div class="max-w-2xl mx-auto">
         <header class="flex justify-between items-center mb-6 border-b border-slate-700 pb-3">
             <div>
-                <h1 class="text-xl sm:text-2xl font-bold text-amber-400">مقيم استراتيجيات الشطرنج (مع محرك لعب)</h1>
-                <p class="text-xs text-slate-400">تحليل فوري ونشاط استراتيجي مبني على المراجع</p>
+                <h1 class="text-xl sm:text-2xl font-bold text-amber-400">مقيم استراتيجيات الشطرنج (Stockfish + chess.js)</h1>
+                <p class="text-xs text-slate-400">تحليل فوري بالسنتيبون وتصنيف النقلات</p>
             </div>
             <button onclick="switchMode('admin')" id="btnAdmin" class="bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-sm">المشرف</button>
         </header>
 
-        <!-- Player View -->
         <div id="playerView">
             <div id="startScreen" class="bg-slate-800 p-6 rounded-lg space-y-4 border border-slate-700">
                 <h2 class="text-lg font-bold text-amber-300">بدء مباراة التقييم الاستراتيجي</h2>
-                <p class="text-sm text-slate-300">العب ضد محرك التطبيق وفق قواعد الشطرنج الرسمية (بما فيها التبييت، الأكل بالتخطي، وترقية الجندي). سيتم تحليل كل نقلة تقوم بها فوراً.</p>
+                <p class="text-sm text-slate-300">العب ضد Stockfish وفق قواعد chess.js الرسمية. يبدأ مؤشر الأداء من 0 ويتعدل تلقائياً حسب فرق التقييم (Centipawn Loss).</p>
                 <input type="text" id="playerName" placeholder="أدخل اسمك الكريم..." class="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white focus:border-amber-400 outline-none">
                 <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء المباراة والتحليل</button>
             </div>
 
             <div id="boardContainer" class="hidden space-y-4">
-                <div class="flex justify-between items-center bg-slate-800 p-3 rounded border border-slate-700">
+                <div class="flex justify-between items-center bg-slate-800 p-3 rounded border border-slate-700 gap-2 flex-wrap">
                     <span id="turnInfo" class="font-bold text-amber-400">دورك - اختر قطعة باللون الأبيض</span>
-                    <div class="flex items-center gap-3">
-                        <span id="eloDisplay" class="font-bold text-emerald-400">الإيلو المقدر: 1200</span>
+                    <div class="flex items-center gap-3 text-sm">
+                        <span id="engineStatus" class="text-sky-400">المحرك: جاري التحميل...</span>
+                        <span id="eloDisplay" class="font-bold text-emerald-400">مؤشر الأداء: 0</span>
                     </div>
                 </div>
-                
+
                 <div class="board-container">
                     <div class="board" id="chessboard"></div>
-                    <!-- Promotion Modal -->
                     <div id="promotionModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
                         <div class="bg-slate-800 border border-amber-400 rounded-lg p-5 text-center space-y-4 shadow-2xl">
                             <h3 class="text-lg font-bold text-amber-400">ترقية الجندي</h3>
-                            <p class="text-sm text-slate-300">اختر القطعة التي تريد ترقية الجندي إليها:</p>
                             <div class="flex justify-center gap-3 text-4xl">
-                                <button onclick="completePromotion('♕')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition" title="وزير">♕</button>
-                                <button onclick="completePromotion('♖')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition" title="قلعة">♖</button>
-                                <button onclick="completePromotion('♗')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition" title="فيل">♗</button>
-                                <button onclick="completePromotion('♘')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition" title="حصان">♘</button>
+                                <button onclick="completePromotion('q')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♕</button>
+                                <button onclick="completePromotion('r')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♖</button>
+                                <button onclick="completePromotion('b')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♗</button>
+                                <button onclick="completePromotion('n')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition">♘</button>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="bg-slate-800 p-4 rounded border border-slate-700 min-h-[95px]">
-                    <p class="text-amber-400 font-bold text-sm mb-1">التحليل الاستراتيجي الفوري:</p>
-                    <p id="moveFeedback" class="text-sm sm:text-base text-slate-200 leading-relaxed">ابتدئ المباراة بتحريك بيدق أو حصان نحو المركز.</p>
+                <div class="bg-slate-800 p-4 rounded border border-slate-700 min-h-[105px]">
+                    <p class="text-amber-400 font-bold text-sm mb-1">التحليل الفوري للمحرك:</p>
+                    <p id="moveFeedback" class="text-sm sm:text-base text-slate-200 leading-relaxed">ابدأ المباراة بتحريك بيدق أو حصان.</p>
+                    <div id="moveStats" class="mt-2 flex flex-wrap gap-2 text-xs text-slate-300"></div>
                 </div>
-                
+
                 <div class="flex gap-2">
                     <button onclick="resetBoard()" class="flex-1 bg-slate-700 hover:bg-slate-600 p-3 rounded font-bold text-sm">مباراة جديدة</button>
                     <button id="btnFinish" onclick="finishEvaluation()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 p-3 rounded font-bold text-lg hidden">إنهاء وعرض التقييم النهائي</button>
                 </div>
             </div>
 
-            <!-- Result Screen -->
             <div id="resultScreen" class="hidden bg-slate-800 p-6 rounded-lg text-center space-y-4 border border-slate-700">
                 <h2 class="text-2xl font-bold text-amber-400">نتيجة التحليل الاستراتيجي</h2>
                 <p id="resultName" class="text-xl font-semibold"></p>
                 <div class="bg-slate-900 p-5 rounded-lg border border-slate-700">
-                    <p class="text-sm text-slate-400">تقييم الإيلو المقدر</p>
+                    <p class="text-sm text-slate-400">مؤشر الأداء التقديري (غير رسمي)</p>
                     <p id="resultElo" class="text-5xl font-extrabold text-amber-400 my-2"></p>
                     <p id="resultRank" class="text-sm font-bold text-sky-400"></p>
                 </div>
@@ -93,7 +91,6 @@
             </div>
         </div>
 
-        <!-- Admin View -->
         <div id="adminView" class="hidden bg-slate-800 p-6 rounded-lg border border-slate-700">
             <div id="adminLogin">
                 <h2 class="text-lg font-bold mb-3 text-amber-400">لوحة تحكم المشرف</h2>
@@ -117,7 +114,7 @@
             messagingSenderId: "YOUR_ID",
             appId: "YOUR_ID"
         };
-        
+
         let db = null;
         try {
             firebase.initializeApp(firebaseConfig);
@@ -126,526 +123,270 @@
             console.warn("Firebase غير متصل، يعمل التطبيق محلياً.");
         }
 
-        const WHITE_PIECES = ['♔','♕','♖','♗','♘','♙'];
-        const BLACK_PIECES = ['♚','♛','♜','♝','♞','♟'];
+        const PIECE_GLYPHS = {
+            w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+            b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+        };
 
-        function getPieceColor(piece) {
-            if (WHITE_PIECES.includes(piece)) return 'w';
-            if (BLACK_PIECES.includes(piece)) return 'b';
-            return null;
-        }
+        const STOCKFISH_CDN = "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js";
+        let game = new Chess();
+        let engineWorker = null;
+        let engineReady = false;
+        let pendingEvalResolver = null;
+        let latestScoreCp = 0;
 
-        function getPieceType(piece) {
-            if (piece === '♙' || piece === '♟') return 'p';
-            if (piece === '♘' || piece === '♞') return 'n';
-            if (piece === '♗' || piece === '♝') return 'b';
-            if (piece === '♖' || piece === '♜') return 'r';
-            if (piece === '♕' || piece === '♛') return 'q';
-            if (piece === '♔' || piece === '♚') return 'k';
-            return null;
-        }
-
-        // الصف 0 و 1 للأسود (a8-h8)، الصف 6 و 7 للأبيض (a1-h1)
-        // الوزير على العمود d (index 3) والملك على العمود e (index 4)
-        function initialBoard() {
-            return [
-                ['♜','♞','♝','♛','♚','♝','♞','♜'],
-                ['♟','♟','♟','♟','♟','♟','♟','♟'],
-                ['','','','','','','',''],
-                ['','','','','','','',''],
-                ['','','','','','','',''],
-                ['','','','','','','',''],
-                ['♙','♙','♙','♙','♙','♙','♙','♙'],
-                ['♖','♘','♗','♕','♔','♗','♘','♖']
-            ];
-        }
-
-        let boardState = initialBoard();
-        let turn = 'w';
-        let selected = null;
+        let selectedSquare = null;
         let lastMove = null;
-        let runningElo = 1200;
-        let movesCount = 0;
-        let isEngineThinking = false;
         let pendingPromotion = null;
+        let isEngineThinking = false;
         let gameOver = false;
 
-        // تتبع حقوق التبييت والأكل بالتخطي (En Passant)
-        let castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
-        let enPassantTarget = null; // { r, c } للمربع الفارغ الذي يمكن الأكل فيه بالتخطي
+        let performanceScore = 0;
+        let movesCount = 0;
+        let moveCountsByLabel = {
+            brilliant: 0, great: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0
+        };
 
-        function cloneBoard(board) {
-            return board.map(row => row.slice());
-        }
+        function initStockfishWorker() {
+            const statusEl = document.getElementById('engineStatus');
+            try {
+                const blobCode = `importScripts("${STOCKFISH_CDN}");`;
+                const blob = new Blob([blobCode], { type: "application/javascript" });
+                const workerUrl = URL.createObjectURL(blob);
+                engineWorker = new Worker(workerUrl);
 
-        function isPathClear(board, fromR, fromC, toR, toC) {
-            const dr = Math.sign(toR - fromR);
-            const dc = Math.sign(toC - fromC);
-            let r = fromR + dr;
-            let c = fromC + dc;
-            while (r !== toR || c !== toC) {
-                if (board[r][c] !== '') return false;
-                r += dr;
-                c += dc;
-            }
-            return true;
-        }
-
-        // التحقق من قواعد الحركة الأساسية (شامل الأكل بالتخطي بدون التبييت)
-        function isPseudoLegalMove(board, fromR, fromC, toR, toC, epTarget = enPassantTarget) {
-            const piece = board[fromR][fromC];
-            if (!piece) return false;
-            const color = getPieceColor(piece);
-            const target = board[toR][toC];
-            if (target && getPieceColor(target) === color) return false;
-
-            const type = getPieceType(piece);
-            const dr = toR - fromR;
-            const dc = toC - fromC;
-            const adr = Math.abs(dr);
-            const adc = Math.abs(dc);
-
-            if (type === 'p') {
-                const dir = color === 'w' ? -1 : 1;
-                const startRow = color === 'w' ? 6 : 1;
-                if (dc === 0) {
-                    if (dr === dir && !target) return true;
-                    if (fromR === startRow && dr === 2 * dir && !target && !board[fromR + dir][fromC]) return true;
-                }
-                if (adc === 1 && dr === dir) {
-                    if (target && getPieceColor(target) !== color) return true;
-                    // الأكل بالتخطي (En Passant)
-                    if (!target && epTarget && epTarget.r === toR && epTarget.c === toC) return true;
-                }
-                return false;
-            }
-
-            if (type === 'n') {
-                return (adr === 2 && adc === 1) || (adr === 1 && adc === 2);
-            }
-
-            if (type === 'b') {
-                if (adr !== adc || adr === 0) return false;
-                return isPathClear(board, fromR, fromC, toR, toC);
-            }
-
-            if (type === 'r') {
-                if (dr !== 0 && dc !== 0) return false;
-                return isPathClear(board, fromR, fromC, toR, toC);
-            }
-
-            if (type === 'q') {
-                if (adr !== adc && dr !== 0 && dc !== 0) return false;
-                return isPathClear(board, fromR, fromC, toR, toC);
-            }
-
-            if (type === 'k') {
-                return adr <= 1 && adc <= 1 && (adr + adc > 0);
-            }
-
-            return false;
-        }
-
-        // فحص إذا كان مربع معين تحت هجوم من لون الخصم
-        function isSquareAttacked(board, r, c, attackerColor) {
-            for (let fr = 0; fr < 8; fr++) {
-                for (let fc = 0; fc < 8; fc++) {
-                    const p = board[fr][fc];
-                    if (p && getPieceColor(p) === attackerColor) {
-                        if (getPieceType(p) === 'p') {
-                            const dir = attackerColor === 'w' ? -1 : 1;
-                            if (fr + dir === r && Math.abs(fc - c) === 1) return true;
-                        } else if (isPseudoLegalMove(board, fr, fc, r, c, null)) {
-                            return true;
-                        }
+                engineWorker.onmessage = (event) => {
+                    const line = String(event.data || '');
+                    if (line === 'uciok') {
+                        engineReady = true;
+                        statusEl.textContent = 'المحرك: Stockfish جاهز';
+                        statusEl.className = 'text-emerald-400';
                     }
-                }
-            }
-            return false;
-        }
-
-        function isKingInCheck(board, color) {
-            let kr = -1, kc = -1;
-            for (let r = 0; r < 8; r++) {
-                for (let c = 0; c < 8; c++) {
-                    const p = board[r][c];
-                    if (p && getPieceColor(p) === color && getPieceType(p) === 'k') {
-                        kr = r; kc = c; break;
+                    if (line.includes('score cp ')) {
+                        const match = line.match(/score cp (-?\d+)/);
+                        if (match) latestScoreCp = parseInt(match[1], 10);
+                    } else if (line.includes('score mate ')) {
+                        const match = line.match(/score mate (-?\d+)/);
+                        if (match) latestScoreCp = parseInt(match[1], 10) > 0 ? 9999 : -9999;
                     }
-                }
-                if (kr !== -1) break;
-            }
-            if (kr === -1) return false;
-            const oppColor = color === 'w' ? 'b' : 'w';
-            return isSquareAttacked(board, kr, kc, oppColor);
-        }
-
-        // التحقق من قانونية التبييت
-        function isLegalCastling(fromR, fromC, toR, toC) {
-            const piece = boardState[fromR][fromC];
-            if (!piece || getPieceType(piece) !== 'k') return false;
-            if (fromR !== toR || Math.abs(toC - fromC) !== 2) return false;
-
-            const color = getPieceColor(piece);
-            const oppColor = color === 'w' ? 'b' : 'w';
-            const homeRow = color === 'w' ? 7 : 0;
-            if (fromR !== homeRow || fromC !== 4) return false;
-            if (isKingInCheck(boardState, color)) return false;
-
-            if (toC === 6) {
-                // تبييت قصير (جهة الملك)
-                const hasRight = color === 'w' ? castlingRights.wK : castlingRights.bK;
-                const rook = boardState[homeRow][7];
-                if (!hasRight || getPieceType(rook) !== 'r' || getPieceColor(rook) !== color) return false;
-                if (boardState[homeRow][5] !== '' || boardState[homeRow][6] !== '') return false;
-                if (isSquareAttacked(boardState, homeRow, 5, oppColor) || isSquareAttacked(boardState, homeRow, 6, oppColor)) return false;
-                return true;
-            } else if (toC === 2) {
-                // تبييت طويل (جهة الوزير)
-                const hasRight = color === 'w' ? castlingRights.wQ : castlingRights.bQ;
-                const rook = boardState[homeRow][0];
-                if (!hasRight || getPieceType(rook) !== 'r' || getPieceColor(rook) !== color) return false;
-                if (boardState[homeRow][1] !== '' || boardState[homeRow][2] !== '' || boardState[homeRow][3] !== '') return false;
-                if (isSquareAttacked(boardState, homeRow, 3, oppColor) || isSquareAttacked(boardState, homeRow, 2, oppColor)) return false;
-                return true;
-            }
-            return false;
-        }
-
-        // التحقق من قانونية النقلة كاملة
-        function isLegalMove(fromR, fromC, toR, toC) {
-            const piece = boardState[fromR][fromC];
-            if (!piece) return false;
-            const color = getPieceColor(piece);
-            const type = getPieceType(piece);
-
-            // حالة التبييت
-            if (type === 'k' && fromR === toR && Math.abs(toC - fromC) === 2) {
-                return isLegalCastling(fromR, fromC, toR, toC);
-            }
-
-            if (!isPseudoLegalMove(boardState, fromR, fromC, toR, toC, enPassantTarget)) return false;
-
-            const target = boardState[toR][toC];
-            if (target && getPieceType(target) === 'k') return false;
-
-            // محاكاة النقلة للتحقق من عدم تعريض الملك للكش
-            const tempBoard = cloneBoard(boardState);
-            const isEnPassant = (type === 'p' && !target && enPassantTarget && enPassantTarget.r === toR && enPassantTarget.c === toC);
-            tempBoard[toR][toC] = piece;
-            tempBoard[fromR][fromC] = '';
-            if (isEnPassant) {
-                tempBoard[fromR][toC] = '';
-            }
-
-            return !isKingInCheck(tempBoard, color);
-        }
-
-        function getLegalMovesForSquare(r, c) {
-            const moves = [];
-            for (let tr = 0; tr < 8; tr++) {
-                for (let tc = 0; tc < 8; tc++) {
-                    if (isLegalMove(r, c, tr, tc)) moves.push({ r: tr, c: tc });
-                }
-            }
-            return moves;
-        }
-
-        function hasAnyLegalMove(color) {
-            for (let r = 0; r < 8; r++) {
-                for (let c = 0; c < 8; c++) {
-                    const p = boardState[r][c];
-                    if (p && getPieceColor(p) === color) {
-                        if (getLegalMovesForSquare(r, c).length > 0) return true;
+                    if (line.startsWith('bestmove ') && pendingEvalResolver) {
+                        const parts = line.split(/\s+/);
+                        const resolver = pendingEvalResolver;
+                        pendingEvalResolver = null;
+                        resolver({ bestMove: parts[1], scoreCp: latestScoreCp });
                     }
-                }
+                };
+
+                engineWorker.onerror = () => {
+                    engineReady = false;
+                    statusEl.textContent = 'المحرك: وضع احتياطي محلي';
+                    statusEl.className = 'text-amber-400';
+                };
+
+                engineWorker.postMessage('uci');
+            } catch (err) {
+                engineReady = false;
+                statusEl.textContent = 'المحرك: وضع احتياطي محلي';
+                statusEl.className = 'text-amber-400';
             }
-            return false;
         }
 
-        // تحديث حالة التبييت والأكل بالتخطي وتطبيق النقلة
-        function applyMoveOnBoard(fromR, fromC, toR, toC) {
-            const piece = boardState[fromR][fromC];
-            const color = getPieceColor(piece);
-            const type = getPieceType(piece);
-            const target = boardState[toR][toC];
-
-            let capturedPiece = target;
-            let isCastle = false;
-            let isEnPassant = false;
-
-            // التحقق من الأكل بالتخطي
-            if (type === 'p' && !target && enPassantTarget && enPassantTarget.r === toR && enPassantTarget.c === toC) {
-                isEnPassant = true;
-                capturedPiece = boardState[fromR][toC];
-                boardState[fromR][toC] = '';
-            }
-
-            // تنفيذ النقل الأساسي
-            boardState[toR][toC] = piece;
-            boardState[fromR][fromC] = '';
-
-            // تنفيذ نقل القلعة في حالة التبييت
-            if (type === 'k' && fromR === toR && Math.abs(toC - fromC) === 2) {
-                isCastle = true;
-                if (toC === 6) {
-                    boardState[fromR][5] = boardState[fromR][7];
-                    boardState[fromR][7] = '';
-                } else if (toC === 2) {
-                    boardState[fromR][3] = boardState[fromR][0];
-                    boardState[fromR][0] = '';
+        function analyzeFen(fen, depth = 12) {
+            return new Promise((resolve) => {
+                if (!engineReady || !engineWorker) {
+                    const temp = new Chess(fen);
+                    const moves = temp.moves({ verbose: true });
+                    const fallbackMove = moves.length ? moves[Math.floor(Math.random() * moves.length)] : null;
+                    const uci = fallbackMove ? (fallbackMove.from + fallbackMove.to + (fallbackMove.promotion || '')) : null;
+                    resolve({ bestMove: uci, scoreCp: 0 });
+                    return;
                 }
-            }
-
-            // تحديث مربع الأكل بالتخطي للنقلة التالية
-            if (type === 'p' && Math.abs(toR - fromR) === 2) {
-                enPassantTarget = { r: (fromR + toR) / 2, c: fromC };
-            } else {
-                enPassantTarget = null;
-            }
-
-            // تحديث حقوق التبييت
-            if (type === 'k') {
-                if (color === 'w') { castlingRights.wK = false; castlingRights.wQ = false; }
-                else { castlingRights.bK = false; castlingRights.bQ = false; }
-            }
-            if (fromR === 7 && fromC === 0) castlingRights.wQ = false;
-            if (fromR === 7 && fromC === 7) castlingRights.wK = false;
-            if (fromR === 0 && fromC === 0) castlingRights.bQ = false;
-            if (fromR === 0 && fromC === 7) castlingRights.bK = false;
-            if (toR === 7 && toC === 0) castlingRights.wQ = false;
-            if (toR === 7 && toC === 7) castlingRights.wK = false;
-            if (toR === 0 && toC === 0) castlingRights.bQ = false;
-            if (toR === 0 && toC === 7) castlingRights.bK = false;
-
-            lastMove = { fromR, fromC, toR, toC };
-            return { capturedPiece, isCastle, isEnPassant };
+                pendingEvalResolver = resolve;
+                engineWorker.postMessage('stop');
+                engineWorker.postMessage(`position fen ${fen}`);
+                engineWorker.postMessage(`go depth ${depth}`);
+            });
         }
 
-        function initBoard() {
+        function classifyMove(cpLoss, isSacrifice) {
+            if (cpLoss <= 10 && isSacrifice) return { key: 'brilliant', label: 'نقلة رائعة (Brilliant)', delta: 35, color: 'text-cyan-300' };
+            if (cpLoss <= 15) return { key: 'best', label: 'الأفضل (Best)', delta: 22, color: 'text-emerald-400' };
+            if (cpLoss <= 35) return { key: 'great', label: 'ممتازة (Great)', delta: 16, color: 'text-sky-300' };
+            if (cpLoss <= 75) return { key: 'good', label: 'جيدة (Good)', delta: 8, color: 'text-lime-300' };
+            if (cpLoss <= 140) return { key: 'inaccuracy', label: 'عدم دقة (Inaccuracy)', delta: -12, color: 'text-amber-300' };
+            if (cpLoss <= 280) return { key: 'mistake', label: 'خطأ (Mistake)', delta: -28, color: 'text-orange-400' };
+            return { key: 'blunder', label: 'فادح (Blunder)', delta: -55, color: 'text-rose-400' };
+        }
+
+        function algebraicToCoords(sq) {
+            const c = sq.charCodeAt(0) - 97;
+            const r = 8 - parseInt(sq[1], 10);
+            return { r, c };
+        }
+
+        function coordsToAlgebraic(r, c) {
+            return String.fromCharCode(97 + c) + (8 - r);
+        }
+
+        function renderBoard() {
             const boardEl = document.getElementById('chessboard');
             boardEl.innerHTML = '';
-            const legalTargets = selected ? getLegalMovesForSquare(selected.r, selected.c) : [];
+            const legalMoves = selectedSquare ? game.moves({ square: selectedSquare, verbose: true }) : [];
+            const legalTargets = new Set(legalMoves.map(m => m.to));
 
+            const board = game.board();
             for (let r = 0; r < 8; r++) {
                 for (let c = 0; c < 8; c++) {
+                    const sq = coordsToAlgebraic(r, c);
                     const cell = document.createElement('div');
                     cell.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
-                    if (selected && selected.r === r && selected.c === c) cell.classList.add('selected');
-                    if (lastMove && ((lastMove.fromR === r && lastMove.fromC === c) || (lastMove.toR === r && lastMove.toC === c))) {
-                        cell.classList.add('last-move');
-                    }
-                    const piece = boardState[r][c];
-                    if (piece) {
+                    if (selectedSquare === sq) cell.classList.add('selected');
+                    if (lastMove && (lastMove.from === sq || lastMove.to === sq)) cell.classList.add('last-move');
+
+                    const pieceObj = board[r][c];
+                    if (pieceObj) {
                         const span = document.createElement('span');
-                        span.innerText = piece;
-                        span.className = getPieceColor(piece) === 'w' ? 'piece-w' : 'piece-b';
+                        span.innerText = PIECE_GLYPHS[pieceObj.color][pieceObj.type];
+                        span.className = pieceObj.color === 'w' ? 'piece-w' : 'piece-b';
                         cell.appendChild(span);
                     }
-                    const isTarget = legalTargets.some(m => m.r === r && m.c === c);
-                    if (isTarget) {
-                        const isEpSquare = enPassantTarget && enPassantTarget.r === r && enPassantTarget.c === c && selected && getPieceType(selected.piece) === 'p';
-                        cell.classList.add((piece || isEpSquare) ? 'valid-capture' : 'valid-move');
+
+                    if (legalTargets.has(sq)) {
+                        const isCapture = Boolean(pieceObj) || legalMoves.some(m => m.to === sq && m.flags.includes('e'));
+                        cell.classList.add(isCapture ? 'valid-capture' : 'valid-move');
                     }
-                    cell.onclick = () => handleSquareClick(r, c);
+
+                    cell.onclick = () => handleSquareClick(sq);
                     boardEl.appendChild(cell);
                 }
             }
         }
 
-        function toAlgebraic(r, c) {
-            const files = ['a','b','c','d','e','f','g','h'];
-            return files[c] + (8 - r);
-        }
+        function handleSquareClick(sq) {
+            if (isEngineThinking || gameOver || pendingPromotion || game.turn() !== 'w') return;
 
-        function handleSquareClick(r, c) {
-            if (isEngineThinking || turn !== 'w' || pendingPromotion || gameOver) return;
-
-            const targetPiece = boardState[r][c];
-            const targetColor = getPieceColor(targetPiece);
-
-            if (!selected) {
-                if (targetPiece && targetColor === 'w') {
-                    selected = { r, c, piece: targetPiece };
-                    initBoard();
+            const pieceObj = game.get(sq);
+            if (!selectedSquare) {
+                if (pieceObj && pieceObj.color === 'w') {
+                    selectedSquare = sq;
+                    renderBoard();
                 }
-            } else {
-                if (targetColor === 'w') {
-                    selected = { r, c, piece: targetPiece };
-                    initBoard();
-                    return;
-                }
-
-                if (!isLegalMove(selected.r, selected.c, r, c)) {
-                    document.getElementById('moveFeedback').innerHTML =
-                        `<span class="font-bold text-rose-400">نقلة غير قانونية:</span> اختر مربعاً من المربعات المظللة المسموح بها لهذه القطعة.`;
-                    return;
-                }
-
-                const movingPiece = selected.piece;
-                const moveInfo = applyMoveOnBoard(selected.r, selected.c, r, c);
-                const evaluation = evaluateMove(selected.r, selected.c, r, c, movingPiece, moveInfo.capturedPiece, moveInfo.isCastle, moveInfo.isEnPassant);
-
-                // التحقق من ترقية الجندي الأبيض
-                if (getPieceType(movingPiece) === 'p' && r === 0) {
-                    pendingPromotion = { r, c, evaluation };
-                    selected = null;
-                    initBoard();
-                    document.getElementById('promotionModal').classList.remove('hidden');
-                    return;
-                }
-
-                finalizePlayerMove(evaluation);
+                return;
             }
+
+            if (pieceObj && pieceObj.color === 'w') {
+                selectedSquare = sq;
+                renderBoard();
+                return;
+            }
+
+            const legalMoves = game.moves({ square: selectedSquare, verbose: true });
+            const matchingMoves = legalMoves.filter(m => m.to === sq);
+            if (!matchingMoves.length) {
+                document.getElementById('moveFeedback').innerHTML = `<span class="font-bold text-rose-400">نقلة غير قانونية:</span> اختر مربعاً مسموحاً.`;
+                return;
+            }
+
+            if (matchingMoves.some(m => m.flags.includes('p'))) {
+                pendingPromotion = { from: selectedSquare, to: sq };
+                document.getElementById('promotionModal').classList.remove('hidden');
+                return;
+            }
+
+            submitPlayerMove(selectedSquare, sq, null);
         }
 
-        function completePromotion(newPiece) {
+        function completePromotion(promoType) {
             if (!pendingPromotion) return;
-            boardState[pendingPromotion.r][pendingPromotion.c] = newPiece;
-            document.getElementById('promotionModal').classList.add('hidden');
-            const evalObj = pendingPromotion.evaluation;
-            evalObj.delta += 35;
-            evalObj.reason += " ترقية الجندي تمنحك تفوقاً مادياً واستراتيجياً هائلاً!";
+            const { from, to } = pendingPromotion;
             pendingPromotion = null;
-            finalizePlayerMove(evalObj);
+            document.getElementById('promotionModal').classList.add('hidden');
+            submitPlayerMove(from, to, promoType);
         }
 
-        function finalizePlayerMove(evaluation) {
-            runningElo = Math.max(800, Math.min(2800, runningElo + evaluation.delta));
-            movesCount++;
-
-            const sign = evaluation.delta >= 0 ? '+' : '';
-            document.getElementById('moveFeedback').innerHTML =
-                `<span class="font-bold text-emerald-400">(${sign}${evaluation.delta} إيلو)</span> ${evaluation.reason}`;
-            document.getElementById('eloDisplay').innerText = `الإيلو المقدر: ${runningElo}`;
-
-            selected = null;
-            initBoard();
-
-            if (movesCount >= 3) {
-                document.getElementById('btnFinish').classList.remove('hidden');
-            }
-
-            turn = 'b';
-            if (!hasAnyLegalMove('b')) {
-                gameOver = true;
-                document.getElementById('btnFinish').classList.remove('hidden');
-                if (isKingInCheck(boardState, 'b')) {
-                    document.getElementById('turnInfo').innerText = "كش مات! مبروك فوزك";
-                } else {
-                    document.getElementById('turnInfo').innerText = "تعادل بالجمود (Stalemate)!";
-                }
-                return;
-            }
-
-            document.getElementById('turnInfo').innerText = "الكمبيوتر يفكر في الرد...";
+        async function submitPlayerMove(from, to, promotion) {
             isEngineThinking = true;
+            selectedSquare = null;
+            document.getElementById('turnInfo').textContent = 'جاري تحليل النقلات بواسطة المحرك...';
 
-            setTimeout(() => {
-                executeEngineMove();
-            }, 600);
-        }
+            const fenBefore = game.fen();
+            const preAnalysis = await analyzeFen(fenBefore, 10);
+            const bestBeforeCp = preAnalysis.scoreCp;
 
-        function executeEngineMove() {
-            let possibleMoves = [];
-            for (let r = 0; r < 8; r++) {
-                for (let c = 0; c < 8; c++) {
-                    const piece = boardState[r][c];
-                    if (piece && getPieceColor(piece) === 'b') {
-                        for (let tr = 0; tr < 8; tr++) {
-                            for (let tc = 0; tc < 8; tc++) {
-                                if (isLegalMove(r, c, tr, tc)) {
-                                    const target = boardState[tr][tc];
-                                    const isCastle = getPieceType(piece) === 'k' && r === tr && Math.abs(tc - c) === 2;
-                                    const isEp = getPieceType(piece) === 'p' && !target && enPassantTarget && enPassantTarget.r === tr && enPassantTarget.c === tc;
-                                    const evalScore = evaluateMove(r, c, tr, tc, piece, target || (isEp ? '♙' : ''), isCastle, isEp).delta;
-                                    possibleMoves.push({ fromR: r, fromC: c, toR: tr, toC: tc, piece, score: evalScore });
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (possibleMoves.length > 0) {
-                possibleMoves.sort((a, b) => b.score - a.score);
-                const bestMoves = possibleMoves.slice(0, Math.min(3, possibleMoves.length));
-                const chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
-
-                applyMoveOnBoard(chosen.fromR, chosen.fromC, chosen.toR, chosen.toC);
-                if (getPieceType(chosen.piece) === 'p' && chosen.toR === 7) {
-                    boardState[chosen.toR][chosen.toC] = '♛';
-                }
-            }
-
-            turn = 'w';
-            isEngineThinking = false;
-            initBoard();
-
-            if (!hasAnyLegalMove('w')) {
-                gameOver = true;
-                document.getElementById('btnFinish').classList.remove('hidden');
-                if (isKingInCheck(boardState, 'w')) {
-                    document.getElementById('turnInfo').innerText = "كش مات! فاز المحرك";
-                } else {
-                    document.getElementById('turnInfo').innerText = "تعادل بالجمود (Stalemate)!";
-                }
+            const moveObj = game.move({ from, to, promotion: promotion || undefined });
+            if (!moveObj) {
+                isEngineThinking = false;
+                renderBoard();
                 return;
             }
 
-            document.getElementById('turnInfo').innerText = isKingInCheck(boardState, 'w')
-                ? "كش ملك! دافع عن ملكك الآن"
-                : "دورك - اختر قطعة باللون الأبيض";
+            lastMove = { from: moveObj.from, to: moveObj.to };
+            renderBoard();
+
+            const afterAnalysis = await analyzeFen(game.fen(), 10);
+            const whiteAfterCp = -afterAnalysis.scoreCp;
+            const cpLoss = Math.max(0, bestBeforeCp - whiteAfterCp);
+            const isSacrifice = Boolean(moveObj.captured) && cpLoss <= 10 && preAnalysis.bestMove !== (from + to + (promotion || ''));
+            const classification = classifyMove(cpLoss, isSacrifice);
+
+            moveCountsByLabel[classification.key]++;
+            movesCount++;
+            performanceScore += classification.delta;
+
+            document.getElementById('eloDisplay').textContent = `مؤشر الأداء: ${performanceScore}`;
+            document.getElementById('moveFeedback').innerHTML =
+                `<span class="font-bold ${classification.color}">${classification.label}</span> (${classification.delta >= 0 ? '+' : ''}${classification.delta}) — فرق التقييم: ${cpLoss} سنتيبون.`;
+            updateStatsBar();
+
+            if (movesCount >= 3) document.getElementById('btnFinish').classList.remove('hidden');
+            if (checkGameEnd()) return;
+
+            document.getElementById('turnInfo').textContent = 'الكمبيوتر يفكر في الرد...';
+            const engineReply = await analyzeFen(game.fen(), 12);
+
+            if (engineReply.bestMove && engineReply.bestMove.length >= 4) {
+                const eFrom = engineReply.bestMove.slice(0, 2);
+                const eTo = engineReply.bestMove.slice(2, 4);
+                const ePromo = engineReply.bestMove.slice(4, 5) || undefined;
+                const replyObj = game.move({ from: eFrom, to: eTo, promotion: ePromo });
+                if (replyObj) lastMove = { from: replyObj.from, to: replyObj.to };
+            }
+
+            renderBoard();
+            isEngineThinking = false;
+            if (!checkGameEnd()) {
+                document.getElementById('turnInfo').textContent = game.in_check()
+                    ? 'كش ملك! دافع عن ملكك الآن'
+                    : 'دورك - اختر قطعة باللون الأبيض';
+            }
         }
 
-        function evaluateMove(fromR, fromC, toR, toC, piece, capturedPiece, isCastle = false, isEnPassant = false) {
-            const type = getPieceType(piece);
-            let delta = 0;
-            let reasons = [];
+        function updateStatsBar() {
+            const labels = [
+                ['رائعة', moveCountsByLabel.brilliant],
+                ['ممتازة', moveCountsByLabel.great],
+                ['الأفضل', moveCountsByLabel.best],
+                ['جيدة', moveCountsByLabel.good],
+                ['عدم دقة', moveCountsByLabel.inaccuracy],
+                ['خطأ', moveCountsByLabel.mistake],
+                ['فادح', moveCountsByLabel.blunder]
+            ];
+            document.getElementById('moveStats').innerHTML = labels
+                .map(([name, count]) => `<span class="bg-slate-900 px-2 py-0.5 rounded border border-slate-700">${name}: ${count}</span>`)
+                .join('');
+        }
 
-            if (isCastle) {
-                delta += 30;
-                reasons.push("التبييت يؤمّن الملك ويُدخل القلعة إلى اللعب.");
+        function checkGameEnd() {
+            if (!game.game_over()) return false;
+            gameOver = true;
+            isEngineThinking = false;
+            document.getElementById('btnFinish').classList.remove('hidden');
+            if (game.in_checkmate()) {
+                document.getElementById('turnInfo').textContent = game.turn() === 'b' ? 'كش مات! فزت' : 'كش مات! فاز المحرك';
+            } else {
+                document.getElementById('turnInfo').textContent = 'انتهت المباراة بالتعادل';
             }
-
-            if (isEnPassant) {
-                delta += 20;
-                reasons.push("تطبيق رائع لقاعدة الأكل بالتخطي (En Passant).");
-            }
-
-            if (toR >= 3 && toR <= 4 && toC >= 3 && toC <= 4) {
-                delta += 20;
-                reasons.push("السيطرة الاستراتيجية على مربعات المركز الحيوية.");
-            }
-
-            if (type === 'n' || type === 'b') {
-                if (toR >= 2 && toR <= 5 && toC >= 2 && toC <= 5) {
-                    delta += 15;
-                    reasons.push("تطوير القطع الخفيفة نحو المركز لنطاق تأثير أوسع.");
-                } else if ((toC === 0 || toC === 7) && type === 'n') {
-                    delta -= 10;
-                    reasons.push("تقييد حركة الحصان على حافة الرقعة.");
-                }
-            }
-
-            if (capturedPiece) {
-                const capType = getPieceType(capturedPiece);
-                const vals = { p: 10, n: 25, b: 25, r: 40, q: 60 };
-                delta += (vals[capType] || 15);
-                reasons.push("كسب مادي وتفكيك لهيكل الخصم.");
-            }
-
-            if (type === 'q' && movesCount < 4) {
-                delta -= 15;
-                reasons.push("تحريك الوزير مبكراً يعرضه للهجوم ويؤخر الانتشار.");
-            }
-
-            if (reasons.length === 0) {
-                delta += 5;
-                reasons.push("نقلة منتظمة تحافظ على تماسك الموقف.");
-            }
-
-            return { delta, reason: reasons.join(" ") };
+            return true;
         }
 
         function startEvaluation() {
@@ -657,52 +398,49 @@
         }
 
         function resetBoard() {
-            boardState = initialBoard();
-            turn = 'w';
-            selected = null;
+            game = new Chess();
+            selectedSquare = null;
             lastMove = null;
             pendingPromotion = null;
-            gameOver = false;
-            castlingRights = { wK: true, wQ: true, bK: true, bQ: true };
-            enPassantTarget = null;
-            runningElo = 1200;
-            movesCount = 0;
             isEngineThinking = false;
+            gameOver = false;
+            performanceScore = 0;
+            movesCount = 0;
+            moveCountsByLabel = { brilliant: 0, great: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
             document.getElementById('promotionModal').classList.add('hidden');
-            document.getElementById('eloDisplay').innerText = `الإيلو المقدر: ${runningElo}`;
-            document.getElementById('turnInfo').innerText = 'دورك - اختر قطعة باللون الأبيض';
-            document.getElementById('moveFeedback').innerText = 'ابتدئ المباراة بتحريك بيدق أو حصان نحو المركز.';
             document.getElementById('btnFinish').classList.add('hidden');
-            initBoard();
+            document.getElementById('eloDisplay').textContent = 'مؤشر الأداء: 0';
+            document.getElementById('turnInfo').textContent = 'دورك - اختر قطعة باللون الأبيض';
+            document.getElementById('moveFeedback').textContent = 'ابدأ المباراة بتحريك بيدق أو حصان.';
+            updateStatsBar();
+            renderBoard();
         }
 
-        function getRankTitle(elo) {
-            if (elo >= 1600) return "مستوى متقدم (فهم استراتيجي عميق)";
-            if (elo >= 1350) return "مستوى متوسط فوق العادي";
-            if (elo >= 1150) return "مستوى متوسط (أساسيات جيدة)";
-            return "مستوى مبتدئ (ينصح بمراجعة المبادئ)";
+        function getRankTitle(score) {
+            if (score >= 250) return 'أداء قوي جداً (تقديري)';
+            if (score >= 100) return 'أداء جيد (تقديري)';
+            if (score >= 0) return 'أداء متوسط (تقديري)';
+            return 'يحتاج مراجعة الأخطاء التكتيكية (تقديري)';
         }
 
         function finishEvaluation() {
             const name = document.getElementById('playerName').value.trim();
             if (db) {
                 db.ref('evaluations').push({
-                    name: name,
-                    elo: runningElo,
+                    name,
+                    elo: performanceScore,
                     moves: movesCount,
+                    breakdown: moveCountsByLabel,
                     timestamp: Date.now()
                 });
             }
-
             document.getElementById('boardContainer').classList.add('hidden');
             document.getElementById('resultScreen').classList.remove('hidden');
-            document.getElementById('resultName').innerText = `اللاعب: ${name}`;
-            document.getElementById('resultElo').innerText = runningElo;
-            document.getElementById('resultRank').innerText = getRankTitle(runningElo);
-            document.getElementById('resultDetail').innerText =
-                runningElo >= 1250
-                    ? "أظهرت التزاماً رائعاً بمبادئ السيطرة على المركز، الانتشار النشط، وتقييد قطع الخصم كما ورد في المراجع الحديثة."
-                    : "ينصح بمراجعة مبادئ الافتتاحيات (السيطرة على المركز وتطوير القطع الخفيفة) ونشاط الملك في نهاية اللعبة.";
+            document.getElementById('resultName').textContent = `اللاعب: ${name}`;
+            document.getElementById('resultElo').textContent = performanceScore;
+            document.getElementById('resultRank').textContent = getRankTitle(performanceScore);
+            document.getElementById('resultDetail').textContent =
+                `عدد النقلات المحللة: ${movesCount} | رائعة: ${moveCountsByLabel.brilliant} | الأفضل: ${moveCountsByLabel.best} | أخطاء فادحة: ${moveCountsByLabel.blunder}.`;
         }
 
         function restartEvaluation() {
@@ -742,11 +480,14 @@
                             <p class="font-bold">${val.name}</p>
                             <p class="text-xs text-slate-400">عدد النقلات: ${val.moves || '-'}</p>
                         </div>
-                        <span class="text-amber-400 font-extrabold text-lg">${val.elo} إيلو</span>
+                        <span class="text-amber-400 font-extrabold text-lg">${val.elo}</span>
                     </div>`;
                 });
             });
         }
+
+        initStockfishWorker();
+        renderBoard();
     </script>
 </body>
 </html>
