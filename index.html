@@ -8,13 +8,18 @@
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-database-compat.js"></script>
     <style>
-        .board-container { width: 100%; max-width: 500px; margin: 0 auto; }
+        .board-container { width: 100%; max-width: 500px; margin: 0 auto; position: relative; }
         .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1 / 1; border: 4px solid #334155; border-radius: 4px; overflow: hidden; }
-        .square { display: flex; align-items: center; justify-content: center; font-size: clamp(22px, 6vw, 40px); cursor: pointer; user-select: none; transition: background-color 0.15s; }
-        .light { background-color: #f3f4f6; color: #0f172a; }
-        .dark { background-color: #64748b; color: #f8fafc; }
-        .selected { background-color: #f59e0b !important; color: #000 !important; }
-        .last-move { background-color: rgba(251, 191, 36, 0.35) !important; }
+        .square { display: flex; align-items: center; justify-content: center; font-size: clamp(24px, 7vw, 42px); cursor: pointer; user-select: none; transition: background-color 0.15s; font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", sans-serif; font-variant-emoji: text; }
+        .light { background-color: #e2e8f0; }
+        .dark { background-color: #64748b; }
+        .piece-w { color: #ffffff; text-shadow: 0 0 3px #0f172a, 0 0 3px #0f172a, 0 1px 2px rgba(0,0,0,0.8); }
+        .piece-b { color: #0f172a; text-shadow: 0 0 2px rgba(255,255,255,0.6); }
+        .selected { background-color: #f59e0b !important; }
+        .last-move { background-color: rgba(251, 191, 36, 0.45) !important; }
+        .valid-move { position: relative; }
+        .valid-move::after { content: ''; width: 28%; height: 28%; background: rgba(16, 185, 129, 0.75); border-radius: 50%; position: absolute; pointer-events: none; }
+        .valid-capture { box-shadow: inset 0 0 0 4px rgba(239, 68, 68, 0.8); }
     </style>
 </head>
 <body class="bg-slate-900 text-white min-h-screen p-2 sm:p-4 font-sans">
@@ -32,7 +37,7 @@
         <div id="playerView">
             <div id="startScreen" class="bg-slate-800 p-6 rounded-lg space-y-4 border border-slate-700">
                 <h2 class="text-lg font-bold text-amber-300">بدء مباراة التقييم الاستراتيجي</h2>
-                <p class="text-sm text-slate-300">العب ضد محرك التطبيق. سيتم تحليل كل نقلة تقوم بها فوراً وتطبيق مبادئ الكتب في التقييم وحساب الإيلو.</p>
+                <p class="text-sm text-slate-300">العب ضد محرك التطبيق وفق قواعد الشطرنج الرسمية. سيتم تحليل كل نقلة تقوم بها فوراً وتطبيق مبادئ الكتب في التقييم وحساب الإيلو.</p>
                 <input type="text" id="playerName" placeholder="أدخل اسمك الكريم..." class="w-full bg-slate-900 border border-slate-600 rounded p-3 text-white focus:border-amber-400 outline-none">
                 <button onclick="startEvaluation()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold p-3 rounded text-lg transition">بدء المباراة والتحليل</button>
             </div>
@@ -47,6 +52,19 @@
                 
                 <div class="board-container">
                     <div class="board" id="chessboard"></div>
+                    <!-- Promotion Modal -->
+                    <div id="promotionModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+                        <div class="bg-slate-800 border border-amber-400 rounded-lg p-5 text-center space-y-4 shadow-2xl">
+                            <h3 class="text-lg font-bold text-amber-400">ترقية الجندي</h3>
+                            <p class="text-sm text-slate-300">اختر القطعة التي تريد ترقية الجندي إليها:</p>
+                            <div class="flex justify-center gap-3 text-4xl">
+                                <button onclick="completePromotion('♕')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition" title="وزير">♕</button>
+                                <button onclick="completePromotion('♖')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition" title="قلعة">♖</button>
+                                <button onclick="completePromotion('♗')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition" title="فيل">♗</button>
+                                <button onclick="completePromotion('♘')" class="bg-slate-700 hover:bg-amber-500 hover:text-black p-3 rounded transition" title="حصان">♘</button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="bg-slate-800 p-4 rounded border border-slate-700 min-h-[95px]">
@@ -126,6 +144,7 @@
             return null;
         }
 
+        // القطع السوداء في الأعلى (صف 0 و 1) والبيضاء في الأسفل (صف 6 و 7)
         function initialBoard() {
             return [
                 ['♜','♞','♝','♛','♚','♝','♞','♜'],
@@ -146,19 +165,155 @@
         let runningElo = 1200;
         let movesCount = 0;
         let isEngineThinking = false;
+        let pendingPromotion = null;
+
+        // التحقق من خلو المسار بين مربعين (للقلعة والفيل والوزير)
+        function isPathClear(board, fromR, fromC, toR, toC) {
+            const dr = Math.sign(toR - fromR);
+            const dc = Math.sign(toC - fromC);
+            let r = fromR + dr;
+            let c = fromC + dc;
+            while (r !== toR || c !== toC) {
+                if (board[r][c] !== '') return false;
+                r += dr;
+                c += dc;
+            }
+            return true;
+        }
+
+        // التحقق من قواعد الحركة الأساسية للقطعة بدون فحص الكش
+        function isPseudoLegalMove(board, fromR, fromC, toR, toC) {
+            const piece = board[fromR][fromC];
+            if (!piece) return false;
+            const color = getPieceColor(piece);
+            const target = board[toR][toC];
+            if (target && getPieceColor(target) === color) return false;
+
+            const type = getPieceType(piece);
+            const dr = toR - fromR;
+            const dc = toC - fromC;
+            const adr = Math.abs(dr);
+            const adc = Math.abs(dc);
+
+            if (type === 'p') {
+                const dir = color === 'w' ? -1 : 1;
+                const startRow = color === 'w' ? 6 : 1;
+                // حركة للأمام
+                if (dc === 0) {
+                    if (dr === dir && !target) return true;
+                    if (fromR === startRow && dr === 2 * dir && !target && !board[fromR + dir][fromC]) return true;
+                }
+                // أخذ قطري
+                if (adc === 1 && dr === dir && target && getPieceColor(target) !== color) return true;
+                return false;
+            }
+
+            if (type === 'n') {
+                return (adr === 2 && adc === 1) || (adr === 1 && adc === 2);
+            }
+
+            if (type === 'b') {
+                if (adr !== adc || adr === 0) return false;
+                return isPathClear(board, fromR, fromC, toR, toC);
+            }
+
+            if (type === 'r') {
+                if (dr !== 0 && dc !== 0) return false;
+                return isPathClear(board, fromR, fromC, toR, toC);
+            }
+
+            if (type === 'q') {
+                if (adr !== adc && dr !== 0 && dc !== 0) return false;
+                return isPathClear(board, fromR, fromC, toR, toC);
+            }
+
+            if (type === 'k') {
+                return adr <= 1 && adc <= 1 && (adr + adc > 0);
+            }
+
+            return false;
+        }
+
+        // فحص إذا كان ملك لون معين تحت تهديد (كش)
+        function isKingInCheck(board, color) {
+            let kr = -1, kc = -1;
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (p && getPieceColor(p) === color && getPieceType(p) === 'k') {
+                        kr = r; kc = c; break;
+                    }
+                }
+                if (kr !== -1) break;
+            }
+            if (kr === -1) return false;
+
+            const oppColor = color === 'w' ? 'b' : 'w';
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const p = board[r][c];
+                    if (p && getPieceColor(p) === oppColor) {
+                        if (isPseudoLegalMove(board, r, c, kr, kc)) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // التحقق من قانونية النقلة كاملة (بما في ذلك عدم تعريض الملك للكش)
+        function isLegalMove(fromR, fromC, toR, toC) {
+            const piece = boardState[fromR][fromC];
+            if (!piece) return false;
+            const color = getPieceColor(piece);
+            if (!isPseudoLegalMove(boardState, fromR, fromC, toR, toC)) return false;
+
+            const target = boardState[toR][toC];
+            if (target && getPieceType(target) === 'k') return false;
+
+            // محاكاة الحركة للتحقق من الكش
+            boardState[toR][toC] = piece;
+            boardState[fromR][fromC] = '';
+            const inCheck = isKingInCheck(boardState, color);
+            boardState[fromR][fromC] = piece;
+            boardState[toR][toC] = target;
+
+            return !inCheck;
+        }
+
+        function getLegalMovesForSquare(r, c) {
+            const moves = [];
+            for (let tr = 0; tr < 8; tr++) {
+                for (let tc = 0; tc < 8; tc++) {
+                    if (isLegalMove(r, c, tr, tc)) moves.push({ r: tr, c: tc });
+                }
+            }
+            return moves;
+        }
 
         function initBoard() {
             const boardEl = document.getElementById('chessboard');
             boardEl.innerHTML = '';
-            for(let r=0; r<8; r++) {
-                for(let c=0; c<8; c++) {
+            const legalTargets = selected ? getLegalMovesForSquare(selected.r, selected.c) : [];
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
                     const cell = document.createElement('div');
-                    cell.className = `square ${(r+c)%2===0 ? 'light' : 'dark'}`;
-                    if(selected && selected.r === r && selected.c === c) cell.classList.add('selected');
-                    if(lastMove && ((lastMove.fromR === r && lastMove.fromC === c) || (lastMove.toR === r && lastMove.toC === c))) {
+                    cell.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
+                    if (selected && selected.r === r && selected.c === c) cell.classList.add('selected');
+                    if (lastMove && ((lastMove.fromR === r && lastMove.fromC === c) || (lastMove.toR === r && lastMove.toC === c))) {
                         cell.classList.add('last-move');
                     }
-                    cell.innerText = boardState[r][c];
+                    const piece = boardState[r][c];
+                    if (piece) {
+                        const span = document.createElement('span');
+                        span.innerText = piece;
+                        span.className = getPieceColor(piece) === 'w' ? 'piece-w' : 'piece-b';
+                        cell.appendChild(span);
+                    }
+                    const isTarget = legalTargets.some(m => m.r === r && m.c === c);
+                    if (isTarget) {
+                        cell.classList.add(piece ? 'valid-capture' : 'valid-move');
+                    }
                     cell.onclick = () => handleSquareClick(r, c);
                     boardEl.appendChild(cell);
                 }
@@ -171,84 +326,99 @@
         }
 
         function handleSquareClick(r, c) {
-            if (isEngineThinking || turn !== 'w') return;
+            if (isEngineThinking || turn !== 'w' || pendingPromotion) return;
 
             const targetPiece = boardState[r][c];
             const targetColor = getPieceColor(targetPiece);
 
-            if(!selected) {
-                if(targetPiece && targetColor === 'w') {
-                    selected = {r, c, piece: targetPiece};
+            if (!selected) {
+                if (targetPiece && targetColor === 'w') {
+                    selected = { r, c, piece: targetPiece };
                     initBoard();
                 }
             } else {
-                if(targetColor === 'w') {
-                    selected = {r, c, piece: targetPiece};
+                if (targetColor === 'w') {
+                    selected = { r, c, piece: targetPiece };
                     initBoard();
                     return;
                 }
-                if(getPieceType(targetPiece) === 'k') return;
+
+                if (!isLegalMove(selected.r, selected.c, r, c)) {
+                    document.getElementById('moveFeedback').innerHTML =
+                        `<span class="font-bold text-rose-400">نقلة غير قانونية:</span> اختر مربعاً من المربعات المظللة المسموح بها لهذه القطعة.`;
+                    return;
+                }
 
                 const capturedPiece = boardState[r][c];
-                const evaluation = evaluateMove(selected.r, selected.c, r, c, selected.piece, capturedPiece, true);
-                
+                const evaluation = evaluateMove(selected.r, selected.c, r, c, selected.piece, capturedPiece);
+
                 // تنفيذ حركة اللاعب
                 boardState[selected.r][selected.c] = '';
                 boardState[r][c] = selected.piece;
                 lastMove = { fromR: selected.r, fromC: selected.c, toR: r, toC: c };
 
-                runningElo = Math.max(800, Math.min(2800, runningElo + evaluation.delta));
-                movesCount++;
-
-                document.getElementById('moveFeedback').innerHTML = 
-                    `<span class="font-bold text-emerald-400">(+${evaluation.delta} إيلو)</span> ${evaluation.reason}`;
-                document.getElementById('eloDisplay').innerText = `الإيلو المقدر: ${runningElo}`;
-
-                selected = null;
-                initBoard();
-
-                if(movesCount >= 3) {
-                    document.getElementById('btnFinish').classList.remove('hidden');
+                // التحقق من ترقية الجندي الأبيض
+                if (getPieceType(selected.piece) === 'p' && r === 0) {
+                    pendingPromotion = { r, c, evaluation };
+                    selected = null;
+                    initBoard();
+                    document.getElementById('promotionModal').classList.remove('hidden');
+                    return;
                 }
 
-                // بدء دور الكمبيوتر
-                turn = 'b';
-                document.getElementById('turnInfo').innerText = "الكمبيوتر يفكر في الرد...";
-                isEngineThinking = true;
-
-                setTimeout(() => {
-                    executeEngineMove();
-                }, 700);
+                finalizePlayerMove(evaluation);
             }
         }
 
-        // محرك شطرنج بسيط مبني على المبادئ الاستراتيجية (AI)
+        function completePromotion(newPiece) {
+            if (!pendingPromotion) return;
+            boardState[pendingPromotion.r][pendingPromotion.c] = newPiece;
+            document.getElementById('promotionModal').classList.add('hidden');
+            const evalObj = pendingPromotion.evaluation;
+            evalObj.delta += 35;
+            evalObj.reason += " ترقية الجندي تمنحك تفوقاً مادياً واستراتيجياً هائلاً!";
+            pendingPromotion = null;
+            finalizePlayerMove(evalObj);
+        }
+
+        function finalizePlayerMove(evaluation) {
+            runningElo = Math.max(800, Math.min(2800, runningElo + evaluation.delta));
+            movesCount++;
+
+            const sign = evaluation.delta >= 0 ? '+' : '';
+            document.getElementById('moveFeedback').innerHTML =
+                `<span class="font-bold text-emerald-400">(${sign}${evaluation.delta} إيلو)</span> ${evaluation.reason}`;
+            document.getElementById('eloDisplay').innerText = `الإيلو المقدر: ${runningElo}`;
+
+            selected = null;
+            initBoard();
+
+            if (movesCount >= 3) {
+                document.getElementById('btnFinish').classList.remove('hidden');
+            }
+
+            turn = 'b';
+            document.getElementById('turnInfo').innerText = "الكمبيوتر يفكر في الرد...";
+            isEngineThinking = true;
+
+            setTimeout(() => {
+                executeEngineMove();
+            }, 600);
+        }
+
+        // محرك شطرنج يلتزم بالنقلات القانونية فقط
         function executeEngineMove() {
             let possibleMoves = [];
             for (let r = 0; r < 8; r++) {
                 for (let c = 0; c < 8; c++) {
                     const piece = boardState[r][c];
                     if (piece && getPieceColor(piece) === 'b') {
-                        // توليد حركات عشوائية منطقية للكمبيوتر مع تقييمها
                         for (let tr = 0; tr < 8; tr++) {
                             for (let tc = 0; tc < 8; tc++) {
-                                const target = boardState[tr][tc];
-                                if (!target || getPieceColor(target) === 'w') {
-                                    if (getPieceType(target) === 'k') continue; // لا يؤخذ الملك
-                                    
-                                    // محاكاة الحركة
-                                    const orig = boardState[tr][tc];
-                                    boardState[tr][tc] = piece;
-                                    boardState[r][c] = '';
-
-                                    // تقييم الحركة بالنسبة للكمبيوتر
-                                    const evalScore = evaluateMove(r, c, tr, tc, piece, target, false).delta;
-                                    
-                                    // تراجع لمحاكاة الحركة
-                                    boardState[r][c] = piece;
-                                    boardState[tr][tc] = orig;
-
-                                    possibleMoves.push({ fromR: r, fromC: c, toR: tr, toC: c, piece, score: evalScore });
+                                if (isLegalMove(r, c, tr, tc)) {
+                                    const target = boardState[tr][tc];
+                                    const evalScore = evaluateMove(r, c, tr, tc, piece, target).delta;
+                                    possibleMoves.push({ fromR: r, fromC: c, toR: tr, toC: tc, piece, score: evalScore });
                                 }
                             }
                         }
@@ -257,36 +427,33 @@
             }
 
             if (possibleMoves.length > 0) {
-                // اختيار أفضل حركة (مع نسبة عشوائية لمحاكاة اللعب البشري الطبيعي)
                 possibleMoves.sort((a, b) => b.score - a.score);
                 const bestMoves = possibleMoves.slice(0, Math.min(3, possibleMoves.length));
                 const chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
 
-                boardState[chosen.toR][chosen.toC] = chosen.piece;
+                boardState[chosen.toR][chosen.toC] = (getPieceType(chosen.piece) === 'p' && chosen.toR === 7) ? '♛' : chosen.piece;
                 boardState[chosen.fromR][chosen.fromC] = '';
                 lastMove = { fromR: chosen.fromR, fromC: chosen.fromC, toR: chosen.toR, toC: chosen.toC };
             }
 
             turn = 'w';
             isEngineThinking = false;
-            document.getElementById('turnInfo').innerText = "دورك - اختر قطعة باللون الأبيض";
+            document.getElementById('turnInfo').innerText = isKingInCheck(boardState, 'w')
+                ? "كش ملك! دافع عن ملكك الآن"
+                : "دورك - اختر قطعة باللون الأبيض";
             initBoard();
         }
 
-        // محرك التقييم الاستراتيجي المستمد من الكتب المرجعية
-        function evaluateMove(fromR, fromC, toR, toC, piece, capturedPiece, isPlayer) {
+        function evaluateMove(fromR, fromC, toR, toC, piece, capturedPiece) {
             const type = getPieceType(piece);
-            const toSq = toAlgebraic(toR, toC);
             let delta = 0;
             let reasons = [];
 
-            // 1. السيطرة على المركز (MCO-15 & Sapis)
             if (toR >= 3 && toR <= 4 && toC >= 3 && toC <= 4) {
                 delta += 20;
                 reasons.push("السيطرة الاستراتيجية على مربعات المركز الحيوية.");
             }
 
-            // 2. تطوير القطع الخفيفة
             if (type === 'n' || type === 'b') {
                 if (toR >= 2 && toR <= 5 && toC >= 2 && toC <= 5) {
                     delta += 15;
@@ -297,7 +464,6 @@
                 }
             }
 
-            // 3. الأخذ المادي والاستراتيجي
             if (capturedPiece) {
                 const capType = getPieceType(capturedPiece);
                 const vals = { p: 10, n: 25, b: 25, r: 40, q: 60 };
@@ -305,7 +471,6 @@
                 reasons.push("كسب مادي وتفكيك لهيكل الخصم.");
             }
 
-            // 4. حماية الملك وعدم الاندفاع بالوزير مبكراً
             if (type === 'q' && movesCount < 4) {
                 delta -= 15;
                 reasons.push("تحريك الوزير مبكراً يعرضه للهجوم ويؤخر الانتشار.");
@@ -321,7 +486,7 @@
 
         function startEvaluation() {
             const name = document.getElementById('playerName').value.trim();
-            if(!name) return alert('الرجاء إدخال الاسم أولاً');
+            if (!name) return alert('الرجاء إدخال الاسم أولاً');
             document.getElementById('startScreen').classList.add('hidden');
             document.getElementById('boardContainer').classList.remove('hidden');
             resetBoard();
@@ -332,9 +497,11 @@
             turn = 'w';
             selected = null;
             lastMove = null;
+            pendingPromotion = null;
             runningElo = 1200;
             movesCount = 0;
             isEngineThinking = false;
+            document.getElementById('promotionModal').classList.add('hidden');
             document.getElementById('eloDisplay').innerText = `الإيلو المقدر: ${runningElo}`;
             document.getElementById('turnInfo').innerText = 'دورك - اختر قطعة باللون الأبيض';
             document.getElementById('moveFeedback').innerText = 'ابتدئ المباراة بتحريك بيدق أو حصان نحو المركز.';
@@ -365,10 +532,10 @@
             document.getElementById('resultName').innerText = `اللاعب: ${name}`;
             document.getElementById('resultElo').innerText = runningElo;
             document.getElementById('resultRank').innerText = getRankTitle(runningElo);
-            document.getElementById('resultDetail').innerText = 
-                runningElo >= 1250 ? 
-                "أظهرت التزاماً رائعاً بمبادئ السيطرة على المركز، الانتشار النشط، وتقييد قطع الخصم كما ورد في المراجع الحديثة." : 
-                "ينصح بمراجعة مبادئ الافتتاحيات (السيطرة على المركز وتطوير القطع الخفيفة) ونشاط الملك في نهاية اللعبة.";
+            document.getElementById('resultDetail').innerText =
+                runningElo >= 1250
+                    ? "أظهرت التزاماً رائعاً بمبادئ السيطرة على المركز، الانتشار النشط، وتقييد قطع الخصم كما ورد في المراجع الحديثة."
+                    : "ينصح بمراجعة مبادئ الافتتاحيات (السيطرة على المركز وتطوير القطع الخفيفة) ونشاط الملك في نهاية اللعبة.";
         }
 
         function restartEvaluation() {
@@ -377,7 +544,7 @@
         }
 
         function switchMode(mode) {
-            if(mode === 'player') {
+            if (mode === 'player') {
                 document.getElementById('playerView').classList.remove('hidden');
                 document.getElementById('adminView').classList.add('hidden');
             } else {
